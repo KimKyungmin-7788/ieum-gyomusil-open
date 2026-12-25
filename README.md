@@ -23,7 +23,7 @@
 
 1. [설치 도구 내려받기](https://github.com/KimKyungmin-7788/ieum-gyomusil-open/releases/latest/download/ieum-installer.zip)를 누릅니다.
 2. 내려받은 파일을 오른쪽 단추로 누르고 `압축 풀기`를 고릅니다.
-3. 압축을 푼 폴더에서 `start.cmd`를 두 번 누릅니다. 맥은 터미널에서 그 폴더로 옮긴 뒤 `node installer/menu.mjs`를 실행합니다.
+3. 압축을 푼 폴더에서 `start.cmd`를 두 번 누릅니다. 처음에는 필요한 도구를 내려받느라 5분 넘게 걸릴 수 있습니다. 맥은 터미널에서 그 폴더로 옮긴 뒤 `node installer/menu.mjs`를 실행합니다.
 4. `1`을 적고 Enter를 누릅니다. 처음에는 영어로 Gemini 사용과 사용 정보 수집을 물을 수 있습니다. 둘 다 `n`을 적고 Enter를 누르면 됩니다.
 5. 로그인 창이 열리면 준비한 구글 계정과 Cloudflare 계정으로 차례로 로그인합니다.
 6. 묻는 것에 답합니다.
