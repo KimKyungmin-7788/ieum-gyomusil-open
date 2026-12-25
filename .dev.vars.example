@@ -1,0 +1,9 @@
+# Cloudflare 함수 비밀값 예시. 실제 값은 .dev.vars(내 PC)와 Cloudflare 환경변수(배포)에만 둔다.
+NEIS_API_KEY=
+RESEND_API_KEY=
+MAIL_FROM=이음 교무실 <onboarding@resend.dev>
+FIREBASE_PROJECT_ID=demo-ieum
+# 서비스 계정 JSON 한 줄. 내 PC 시험 모드에서는 비워 두고 FIRESTORE_EMULATOR_HOST를 쓴다.
+FIREBASE_SERVICE_ACCOUNT=
+FIRESTORE_EMULATOR_HOST=localhost:8080
+APP_URL=http://localhost:5173

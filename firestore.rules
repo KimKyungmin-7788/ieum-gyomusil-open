@@ -1,0 +1,502 @@
+rules_version = '2';
+
+// 이음 교무실 Firestore 보안 규칙
+// - 한 학교의 데이터는 그 학교에 입장한 기기, 그 학교 관리자, 운영자만 읽는다.
+// - 학교 코드는 화면 쪽에서 읽을 수 없고, 규칙이 서버에서 대조한다.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+
+    function isGoogle() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function myEmail() { return request.auth.token.email; }
+
+    function indexPath(email) { return /databases/$(database)/documents/adminIndex/$(email); }
+    function schoolPath(s) { return /databases/$(database)/documents/schools/$(s); }
+    function rolesPath(s) { return /databases/$(database)/documents/schools/$(s)/admin/roles; }
+    function codePath(s) { return /databases/$(database)/documents/schools/$(s)/private/code; }
+    function devicePath(s) { return /databases/$(database)/documents/schools/$(s)/devices/$(request.auth.uid); }
+
+    // 운영자 한 명. 이메일은 배포할 때 scripts/fill-school.mjs가 학교 값으로 채운다.
+    function isOperator() { return isGoogle() && myEmail().lower() == 'operator@school.invalid'; }
+
+    function isApproved(s) { return get(schoolPath(s)).data.status == 'approved'; }
+
+    // 개설을 신청한 사람(승인 전에도 자기 신청 상태를 볼 수 있다)
+    function isApplicant(s) {
+      return isGoogle() && exists(rolesPath(s)) && get(rolesPath(s)).data.ownerEmail == myEmail();
+    }
+
+    function isOwner(s) { return isApplicant(s) && isApproved(s); }
+
+    function isAdmin(s) {
+      return isGoogle() && exists(rolesPath(s)) && isApproved(s)
+        && (get(rolesPath(s)).data.ownerEmail == myEmail()
+            || myEmail() in get(rolesPath(s)).data.subAdminEmails);
+    }
+
+    // 지금 코드로 입장한 기기. 코드를 재발급하면 이전 기기는 자동으로 빠진다.
+    function isDevice(s) {
+      return signedIn() && exists(devicePath(s))
+        && get(devicePath(s)).data.code == get(codePath(s)).data.code;
+    }
+
+    function isMember(s) { return isDevice(s) || isAdmin(s) || isOperator(); }
+
+    function isText(v, minLen, maxLen) { return v is string && v.size() >= minLen && v.size() <= maxLen; }
+
+    function isCourse(c) { return c in ['elem', 'middle', 'high', 'major']; }
+
+    // 시간표 한 과정. 학급 칸 안쪽 모양은 화면이 맞춰 쓴다(규칙은 크기와 꼭 필요한 칸만 본다).
+    function validTimetable() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['classes', 'periods', 'updatedAt', 'updatedBy', 'updatedUid'])
+        && d.classes is list && d.classes.size() <= 40
+        && d.periods is list && d.periods.size() <= 12
+        && d.updatedAt == request.time
+        && isText(d.updatedBy, 1, 20)
+        && d.updatedUid == request.auth.uid;
+    }
+
+    function validCode(c) { return c is string && c.matches('^[0-9]{6}$'); }
+
+    // 월중행사 한 건. 시간은 내용 안에 쓴다.
+    function validEvent() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['date', 'content', 'dept', 'author', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.date is string && d.date.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$')
+        && isText(d.content, 1, 300)
+        && isText(d.dept, 1, 30)
+        && isText(d.author, 1, 20);
+    }
+
+    // 주간업무: 월중행사와 같은 모양에 비고(note)가 더 있다. 월중행사 달력에는 나오지 않는다.
+    function validWeekly() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['date', 'content', 'dept', 'note', 'author', 'createdBy', 'createdAt', 'updatedAt'])
+        && isDateStr(d.date)
+        && isText(d.content, 1, 300)
+        && isText(d.dept, 1, 30)
+        && isText(d.get('note', ''), 0, 200)
+        && isText(d.author, 1, 20);
+    }
+
+    // 올린 기기와 관리자만 고치고 지운다.
+    function canEditEvent(s) {
+      return isAdmin(s) || (isDevice(s) && resource.data.createdBy == request.auth.uid);
+    }
+
+    // ── 특별실 예약 (docs/ROOMS-PLAN.md) ──
+    function roomPinPath(s, r) { return /databases/$(database)/documents/schools/$(s)/roomPins/$(r); }
+    function managerPath(s, r) { return /databases/$(database)/documents/schools/$(s)/rooms/$(r)/managers/$(request.auth.uid); }
+    function fixedPath(s, r) { return /databases/$(database)/documents/schools/$(s)/rooms/$(r)/fixed/current; }
+
+    // 이 기기가 그 실 담당자 PIN을 넣어 두었고, 지금 PIN과 맞다.
+    function isRoomManager(s, r) {
+      return signedIn() && exists(managerPath(s, r)) && exists(roomPinPath(s, r))
+        && get(managerPath(s, r)).data.pin == get(roomPinPath(s, r)).data.pin;
+    }
+    // 입장한 기기·관리자 가운데 그 실 담당자(PIN 확인한 기기)
+    function isRoomManagerMember(s, r) { return (isDevice(s) || isAdmin(s)) && isRoomManager(s, r); }
+    // 같은 묶음 쓰기에서 실, PIN, 만든 사람의 담당자 기록이 함께 만들어진다(특별실 화면에서 누구나 개설).
+    function createsWithPin(s, r) {
+      let pinAfter = getAfter(roomPinPath(s, r));
+      let mgrAfter = getAfter(managerPath(s, r));
+      return (isDevice(s) || isAdmin(s)) && !exists(roomPinPath(s, r))
+        && pinAfter != null && mgrAfter != null && mgrAfter.data.pin == pinAfter.data.pin;
+    }
+    function validPin(d) { return d.keys().hasOnly(['pin']) && d.pin is string && d.pin.matches('^[0-9]{4}$'); }
+
+    function validRoom(d) {
+      return d.keys().hasOnly(['name', 'managerName', 'order'])
+        && isText(d.name, 1, 30) && isText(d.managerName, 0, 20) && d.order is int;
+    }
+    function isDateStr(v) { return v is string && v.matches('^20[0-9]{2}-[01][0-9]-[0-3][0-9]$'); }
+    function dayOf(dateStr) {
+      return timestamp.date(int(dateStr[0:4]), int(dateStr[5:7]), int(dateStr[8:10]));
+    }
+    // 한국 시각 기준 오늘 0시
+    function todayKst() {
+      let k = request.time + duration.value(9, 'h');
+      return timestamp.date(k.year(), k.month(), k.day());
+    }
+
+    // 고정 시간표 칸이 아니거나, 담당자가 그날 비운 칸이다. 요일은 월=1 … 금=5.
+    function notFixed(s, r, dateStr, period) {
+      return !exists(fixedPath(s, r)) || fixedAllows(get(fixedPath(s, r)).data, dateStr, period);
+    }
+    function fixedAllows(f, dateStr, period) {
+      return dateStr < f.from || dateStr > f.to
+        || !((string(dayOf(dateStr).dayOfWeek()) + '-' + string(period)) in f.cells)
+        || (dateStr in f.off && period in f.off[dateStr]);
+    }
+
+    // ── 방문자 관리 (docs/VISITORS-PLAN.md) ──
+    // 단기는 하루(from == to, 요일 시간 없음), 정기는 기간과 요일별 시간(slots, 최대 7개). 연락처는 받지 않는다.
+    function validVisitor() {
+      let d = request.resource.data;
+      return d.keys().hasAll(['kind', 'name', 'purpose', 'from', 'to', 'slots', 'author', 'createdBy', 'createdAt'])
+        && d.keys().hasOnly(['kind', 'name', 'car', 'org', 'purpose', 'course', 'dept', 'staff', 'from', 'to',
+             'time', 'slots', 'spec', 'hours', 'note', 'author', 'createdBy', 'createdAt', 'updatedAt'])
+        && d.kind in ['short', 'regular']
+        && isText(d.name, 1, 30)
+        && isText(d.purpose, 1, 20)
+        && isDateStr(d.from) && isDateStr(d.to) && d.from <= d.to
+        && d.slots is list && d.slots.size() <= 7
+        && (d.kind == 'regular' || (d.from == d.to && d.slots.size() == 0))
+        && isText(d.get('car', ''), 0, 30)
+        && isText(d.get('org', ''), 0, 50)
+        && isText(d.get('course', ''), 0, 20)
+        && isText(d.get('dept', ''), 0, 30)
+        && isText(d.get('staff', ''), 0, 20)
+        && isText(d.get('time', ''), 0, 5)
+        && isText(d.get('spec', ''), 0, 100)
+        && isText(d.get('hours', ''), 0, 10)
+        && isText(d.get('note', ''), 0, 200)
+        && isText(d.author, 1, 20);
+    }
+    // 등록한 기기와 관리자(대표교사·부관리자)만 고치고 지운다.
+    function canEditVisitor(s) {
+      return isAdmin(s) || (isDevice(s) && resource.data.createdBy == request.auth.uid);
+    }
+
+    // 예전 화면(2026-12-25까지)이 읽는 자리. 권한은 주지 않는다.
+    match /operators/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // 내교실: 구글로 로그인한 본인만. 학교 관리자와 운영자도 읽지 못한다.
+    // 여는 자리는 계획과 학급 설정 둘뿐이다. 학생 명단은 서버에 두지 않는다.
+    match /users/{uid} {
+      function isMine() { return isGoogle() && request.auth.uid == uid; }
+
+      // rev는 고칠 때마다 1씩 는다. 다른 컴퓨터에서 먼저 고쳤으면 번호가 맞지 않아 덮어쓰지 못한다.
+      function validSave() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['data', 'rev', 'updatedAt'])
+          && isText(d.data, 2, 300000)
+          && d.rev is int
+          && d.rev == (resource == null ? 1 : resource.data.rev + 1)
+          && d.updatedAt == request.time;
+      }
+
+      match /plans/{id} {
+        allow read, delete: if isMine();
+        allow create, update: if isMine() && validSave();
+      }
+      // 수업 블록. 열흘 치씩 문서 하나(2026-10-2)
+      match /board/{part} {
+        allow read, delete: if isMine();
+        allow create, update: if isMine() && part.matches('^[0-9]{4}-[0-9]{2}-[123]$') && validSave();
+      }
+      match /settings/setup {
+        allow read, delete: if isMine();
+        allow create, update: if isMine() && validSave();
+      }
+    }
+
+    // 입장 화면 자동완성용 공개 목록 (승인된 학교의 이름과 교육청만)
+    match /directory/{schoolId} {
+      allow read: if true;
+      allow write: if isOperator();
+    }
+
+    // 구글 계정 이메일 → 관리하는 학교
+    match /adminIndex/{email} {
+      allow read: if (isGoogle() && myEmail() == email) || isOperator();
+      allow create: if
+        // 개설: 운영자가 학교 문서와 함께 한 번에 만든다.
+        (isOperator() && email == myEmail()
+          && request.resource.data.keys().hasOnly(['schoolId', 'role'])
+          && request.resource.data.role == 'owner'
+          && !exists(schoolPath(request.resource.data.schoolId))
+          && getAfter(schoolPath(request.resource.data.schoolId)).data.status == 'approved'
+          && getAfter(rolesPath(request.resource.data.schoolId)).data.ownerEmail == myEmail())
+        // 대표교사가 부관리자를 지정할 때
+        || (isOwner(request.resource.data.schoolId)
+          && request.resource.data.keys().hasOnly(['schoolId', 'role'])
+          && request.resource.data.role in ['owner', 'sub']);
+      allow update: if isOwner(resource.data.schoolId)
+        && request.resource.data.schoolId == resource.data.schoolId
+        && request.resource.data.keys().hasOnly(['schoolId', 'role'])
+        && request.resource.data.role in ['owner', 'sub'];
+      allow delete: if isOwner(resource.data.schoolId) || isOperator();
+    }
+
+    match /schools/{s} {
+      allow read: if isMember(s) || isApplicant(s);
+      // 개설은 운영자만 하고 바로 열린다.
+      allow create: if isOperator()
+        && s == request.resource.data.neisOfficeCode + '_' + request.resource.data.neisSchoolCode
+        && request.resource.data.keys().hasOnly(['neisOfficeCode', 'neisSchoolCode', 'name', 'officeName',
+             'kind', 'address', 'status', 'academicYear', 'createdAt'])
+        && request.resource.data.status == 'approved'
+        && request.resource.data.createdAt == request.time
+        && isText(request.resource.data.name, 1, 80)
+        && getAfter(rolesPath(s)).data.ownerEmail == myEmail()
+        && getAfter(indexPath(myEmail())).data.schoolId == s;
+      // 운영자: 승인·거절. 대표교사: 코드 재발급 때 학년도만 바꾼다.
+      // 대표교사·부관리자: 학교 색(정해진 6가지 중 하나)만 바꾼다. (docs/THEME-PLAN.md)
+      allow update: if (isOperator()
+          && request.resource.data.status in ['pending', 'approved', 'rejected'])
+        || (isOwner(s)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['academicYear']))
+        || (isAdmin(s)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['theme'])
+          && request.resource.data.theme in ['sea', 'teal', 'forest', 'sunset', 'violet', 'rose']);
+      allow delete: if false;
+
+      match /admin/roles {
+        allow read: if isAdmin(s) || isApplicant(s) || isOperator();
+        allow create: if isOperator()
+          && request.resource.data.keys().hasOnly(['ownerEmail', 'ownerName', 'subAdmins', 'subAdminEmails'])
+          && request.resource.data.ownerEmail == myEmail()
+          && request.resource.data.subAdmins == []
+          && request.resource.data.subAdminEmails == []
+          && !exists(schoolPath(s))
+          && getAfter(schoolPath(s)).data.status == 'approved';
+        allow update: if isOwner(s)
+          && request.resource.data.keys().hasOnly(['ownerEmail', 'ownerName', 'subAdmins', 'subAdminEmails'])
+          && request.resource.data.subAdmins is list
+          && request.resource.data.subAdminEmails is list
+          && request.resource.data.subAdminEmails.size() <= 20;
+        allow delete: if false;
+      }
+
+      match /private/code {
+        allow read: if isAdmin(s) || isOperator();
+        allow create: if isOperator() && validCode(request.resource.data.code);
+        allow update: if (isOwner(s) || isOperator()) && validCode(request.resource.data.code);
+        allow delete: if false;
+      }
+
+      match /devices/{uid} {
+        allow read: if (signedIn() && request.auth.uid == uid) || isAdmin(s);
+        // 코드가 맞을 때만 입장 기록을 만들 수 있다.
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['code', 'deviceName', 'enteredAt'])
+          && request.resource.data.code == get(codePath(s)).data.code
+          && isText(request.resource.data.deviceName, 1, 40)
+          && request.resource.data.enteredAt == request.time;
+        // 입장한 기기가 자기 실명만 적어 둔다(관리 화면 기기 목록에 보인다).
+        allow update: if signedIn() && request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['realName'])
+          && isText(request.resource.data.realName, 1, 20);
+        // 대표교사가 내보내거나, 기기 스스로 나간다.
+        allow delete: if isOwner(s) || (signedIn() && request.auth.uid == uid);
+      }
+
+      // 월중행사 주관 부서 목록. 대표교사가 관리 화면에서 고치고,
+      // 교직원이 입력 창에서 새 부서를 쓰면 목록 뒤에 더해진다(지우기는 대표교사만).
+      match /config/departments {
+        allow read: if isMember(s);
+        allow create, update: if request.resource.data.keys().hasOnly(['names'])
+          && request.resource.data.names is list
+          && request.resource.data.names.size() <= 60
+          && (isOwner(s)
+            || ((isDevice(s) || isAdmin(s))
+              && (resource == null || request.resource.data.names.hasAll(resource.data.names))));
+        allow delete: if false;
+      }
+
+      // 하루 교시(이름과 시각). 대표교사가 관리 화면에서 정한다.
+      match /config/periods {
+        allow read: if isMember(s);
+        allow write: if isOwner(s)
+          && request.resource.data.keys().hasOnly(['periods'])
+          && request.resource.data.periods is list
+          && request.resource.data.periods.size() >= 1
+          && request.resource.data.periods.size() <= 12;
+      }
+
+      match /rooms/{r} {
+        allow read: if isMember(s);
+        // 만들기: 대표교사, 또는 PIN을 함께 정하는 입장한 누구나. 고치기·지우기: 대표교사와 그 실 담당자.
+        allow create: if (isOwner(s) || createsWithPin(s, r)) && validRoom(request.resource.data);
+        allow update: if (isOwner(s) || isRoomManagerMember(s, r)) && validRoom(request.resource.data);
+        allow delete: if isOwner(s) || isRoomManagerMember(s, r);
+
+        // 담당자 PIN 확인 기록. 맞는 PIN이어야 만들 수 있고, 본인과 관리자만 본다.
+        match /managers/{uid} {
+          allow read: if (signedIn() && request.auth.uid == uid) || isAdmin(s);
+          // 같은 묶음에서 PIN을 새로 정하거나 바꾸는 경우도 있어 쓰기 뒤의 PIN과 대조한다.
+          allow create, update: if signedIn() && request.auth.uid == uid && (isDevice(s) || isAdmin(s))
+            && request.resource.data.keys().hasOnly(['pin'])
+            && getAfter(roomPinPath(s, r)) != null
+            && request.resource.data.pin == getAfter(roomPinPath(s, r)).data.pin;
+          allow delete: if (signedIn() && request.auth.uid == uid) || isOwner(s);
+        }
+
+        // 고정 시간표: cells {'요일-교시': '2-1반 음악'}, off {'2026-12-15': [교시…]}
+        match /fixed/{doc} {
+          allow read: if isMember(s);
+          allow delete: if doc == 'current' && (isOwner(s) || isRoomManagerMember(s, r));
+          allow create, update: if doc == 'current'
+            && (isAdmin(s) || (isDevice(s) && isRoomManager(s, r)))
+            && request.resource.data.keys().hasOnly(['from', 'to', 'cells', 'off', 'updatedBy'])
+            && isDateStr(request.resource.data.from) && isDateStr(request.resource.data.to)
+            && request.resource.data.from <= request.resource.data.to
+            && request.resource.data.cells is map && request.resource.data.cells.size() <= 84
+            && request.resource.data.off is map && request.resource.data.off.size() <= 400
+            && isText(request.resource.data.updatedBy, 1, 20);
+        }
+      }
+
+      // 실별 담당자 PIN. 관리자만 본다. 처음 정하기는 실을 만드는 사람, 바꾸기·지우기는 대표교사와 그 실 담당자.
+      match /roomPins/{r} {
+        allow read: if isAdmin(s);
+        allow create: if (isOwner(s) || createsWithPin(s, r)) && validPin(request.resource.data);
+        allow update: if (isOwner(s) || isRoomManagerMember(s, r)) && validPin(request.resource.data);
+        allow delete: if isOwner(s) || isRoomManagerMember(s, r);
+      }
+
+      // 예약 한 건. 문서 이름이 '실_날짜_교시'라 같은 칸은 한 번만 만들어진다.
+      match /bookings/{id} {
+        allow read: if isMember(s);
+        allow create: if (isDevice(s) || isAdmin(s))
+          && request.resource.data.keys().hasOnly(['roomId', 'date', 'period', 'text', 'author', 'createdBy', 'createdAt'])
+          && request.resource.data.roomId is string
+          && exists(/databases/$(database)/documents/schools/$(s)/rooms/$(request.resource.data.roomId))
+          && isDateStr(request.resource.data.date)
+          && request.resource.data.period is int
+          && request.resource.data.period >= 0 && request.resource.data.period < 12
+          && id == request.resource.data.roomId + '_' + request.resource.data.date + '_' + string(request.resource.data.period)
+          && isText(request.resource.data.text, 1, 40)
+          && isText(request.resource.data.author, 1, 20)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          // 지난 날은 안 되고, 일반 교직원은 4주 앞까지만
+          && dayOf(request.resource.data.date) >= todayKst()
+          && (isAdmin(s) || dayOf(request.resource.data.date) <= todayKst() + duration.value(28, 'd'))
+          && notFixed(s, request.resource.data.roomId, request.resource.data.date, request.resource.data.period);
+        allow update: if false;
+        allow delete: if (signedIn() && resource.data.createdBy == request.auth.uid)
+          || isAdmin(s)
+          || (isDevice(s) && isRoomManager(s, resource.data.roomId));
+      }
+
+      match /events/{id} {
+        allow read: if isMember(s);
+        allow create: if (isDevice(s) || isAdmin(s)) && validEvent()
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && !('updatedAt' in request.resource.data);
+        allow update: if canEditEvent(s) && validEvent()
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if canEditEvent(s);
+      }
+
+      // 주간업무 (2026-12-10 추가). 입장한 누구나 넣고 고치며, 지우기는 올린 기기와 관리자만.
+      match /weekly/{id} {
+        allow read: if isMember(s);
+        allow create: if (isDevice(s) || isAdmin(s)) && validWeekly()
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && !('updatedAt' in request.resource.data);
+        allow update: if (isDevice(s) || isAdmin(s)) && validWeekly()
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if canEditEvent(s);
+      }
+
+      // 주간업무 공지사항: 문서 이름이 그 주 월요일 날짜. 입장한 누구나 적고 고친다.
+      match /weeklyNotes/{w} {
+        allow read: if isMember(s);
+        allow create, update: if (isDevice(s) || isAdmin(s)) && isDateStr(w)
+          && request.resource.data.keys().hasOnly(['text', 'by', 'updatedAt'])
+          && isText(request.resource.data.text, 0, 1000)
+          && isText(request.resource.data.by, 0, 20)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isDevice(s) || isAdmin(s);
+      }
+
+      match /visitors/{v} {
+        allow read: if isMember(s);
+        allow create: if (isDevice(s) || isAdmin(s)) && validVisitor()
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.createdAt == request.time
+          && !('updatedAt' in request.resource.data);
+        allow update: if canEditVisitor(s) && validVisitor()
+          && request.resource.data.createdBy == resource.data.createdBy
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if canEditVisitor(s);
+
+        // 입실 확인: 문서 이름이 날짜. 입장한 누구나 누르고 되돌린다. 누른 사람 실명과 시각이 남는다.
+        match /checkins/{date} {
+          allow read: if isMember(s);
+          allow create: if (isDevice(s) || isAdmin(s))
+            && exists(/databases/$(database)/documents/schools/$(s)/visitors/$(v))
+            && isDateStr(date)
+            && request.resource.data.keys().hasOnly(['at', 'by', 'byUid'])
+            && request.resource.data.at == request.time
+            && isText(request.resource.data.by, 1, 20)
+            && request.resource.data.byUid == request.auth.uid;
+          allow update: if false;
+          allow delete: if isDevice(s) || isAdmin(s);
+        }
+      }
+
+      // ── 전체시간표 (docs/TIMETABLE-PLAN.md). 문서 이름이 과정. 입장한 누구나 올리고 바꾼다. ──
+      match /timetables/{course} {
+        allow read: if isMember(s);
+        allow create, update: if (isDevice(s) || isAdmin(s)) && isCourse(course) && validTimetable();
+        allow delete: if false;
+      }
+
+      // 바꾸기 직전 사본(과정마다 최근 5개를 화면이 남기고 나머지는 지운다)
+      match /timetableHistory/{id} {
+        allow read: if isMember(s);
+        allow create: if (isDevice(s) || isAdmin(s))
+          && request.resource.data.keys().hasOnly(['course', 'classes', 'periods', 'savedAt', 'savedBy', 'replacedBy'])
+          && isCourse(request.resource.data.course)
+          && request.resource.data.classes is list && request.resource.data.classes.size() <= 40
+          && request.resource.data.periods is list && request.resource.data.periods.size() <= 12
+          && request.resource.data.savedAt == request.time
+          && isText(request.resource.data.savedBy, 0, 20)
+          && isText(request.resource.data.replacedBy, 1, 20);
+        allow update: if false;
+        allow delete: if isDevice(s) || isAdmin(s);
+      }
+
+      // ── 교실 위치: 층마다 평면도 그림(data URL). 입장한 교직원과 관리자 누구나 보고 올리고 고친다(2026-12-10 교직원도 허용). ──
+      match /floors/{f} {
+        allow read: if isMember(s);
+        allow create, update: if (isDevice(s) || isAdmin(s))
+          && request.resource.data.keys().hasOnly(['name', 'order', 'image', 'updatedBy', 'updatedAt'])
+          && isText(request.resource.data.name, 1, 30)
+          && request.resource.data.order is int
+          && request.resource.data.image is string
+          && request.resource.data.image.size() <= 1000000
+          && request.resource.data.image[0:11] == 'data:image/'
+          && isText(request.resource.data.get('updatedBy', ''), 0, 20);
+        allow delete: if isDevice(s) || isAdmin(s);
+      }
+
+      match /codeRequests/{id} {
+        allow read: if isAdmin(s);
+        allow create: if signedIn() && isApproved(s)
+          && request.resource.data.keys().hasOnly(['name', 'dept', 'intro', 'createdAt', 'status', 'notified'])
+          && isText(request.resource.data.name, 1, 30)
+          && isText(request.resource.data.dept, 0, 30)
+          && isText(request.resource.data.intro, 1, 500)
+          && request.resource.data.status == 'new'
+          && request.resource.data.notified == false
+          && request.resource.data.createdAt == request.time;
+        allow update: if isAdmin(s)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.status in ['new', 'done'];
+        allow delete: if false;
+      }
+    }
+  }
+}

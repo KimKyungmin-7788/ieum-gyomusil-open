@@ -1,0 +1,20 @@
+node_modules
+dist
+dist-plan
+dist-base
+# 학교 값과 그 값으로 채운 파일
+school.config.json
+.school
+# 설치 도구가 쓰는 배포 묶음과 학교별 작업 파일
+releases
+installer/schools
+# 지도서·평가 자료에서 옮긴 글. 저장소와 배포 파일에 넣지 않는다.
+plan-data
+.wrangler
+.dev.vars
+.env*
+!.env.example
+.emulator-data
+*.log
+.DS_Store
+.claude/test-data/

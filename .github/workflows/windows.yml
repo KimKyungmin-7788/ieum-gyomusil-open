@@ -1,0 +1,37 @@
+# 윈도우의 한글 이름 폴더에서 설치 도구가 켜지는지 본다. 로그인이 필요한 일은 하지 않는다.
+name: 윈도우 시험
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: 한글 이름 폴더로 복사
+        run: |
+          New-Item -ItemType Directory "C:\시험 폴더" | Out-Null
+          Copy-Item -Recurse "$env:GITHUB_WORKSPACE" "C:\시험 폴더\이음 교무실"
+      - name: 자동 시험
+        working-directory: "C:\시험 폴더\이음 교무실"
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx vitest run tests/installer.test.ts tests/school.test.ts
+      - name: 시작 파일과 차림표
+        working-directory: "C:\시험 폴더\이음 교무실"
+        run: |
+          $out = "0" | cmd /c start.cmd 2>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch "1\. 학교 설치") { throw "차림표가 나오지 않았습니다" }
+      - name: 두 도구 켜기
+        working-directory: "C:\시험 폴더\이음 교무실\installer"
+        run: |
+          node node_modules/firebase-tools/lib/bin/firebase.js --version
+          node node_modules/wrangler/bin/wrangler.js --version

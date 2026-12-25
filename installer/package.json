@@ -1,0 +1,11 @@
+{
+  "name": "ieum-installer",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "dependencies": {
+    "firebase-tools": "16.0.1",
+    "wrangler": "4.171.1"
+  }
+}
