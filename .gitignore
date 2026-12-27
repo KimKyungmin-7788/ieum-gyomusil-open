@@ -8,6 +8,8 @@ school.config.json
 # 설치 도구가 쓰는 배포 묶음과 학교별 작업 파일
 releases
 installer/schools
+# 윈도우용 묶음에 넣는 Node
+/node/
 # 지도서·평가 자료에서 옮긴 글. 저장소와 배포 파일에 넣지 않는다.
 plan-data
 .wrangler

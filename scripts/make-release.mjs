@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { zipSync } from 'fflate';
+import { nodeFiles } from './bundle-node.mjs';
 import { hashes, packRelease, readRelease } from './release-files.mjs';
 
 const { version } = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -37,6 +38,6 @@ renameSync(temp, dir);
 readRelease(dir);
 // 깃허브 릴리스에 올릴 두 파일: 배포 묶음과 설치 도구
 writeFileSync(`releases/ieum-${version}.json.gz`, packRelease(dir));
-const TOOL = ['start.cmd', 'installer/ieum.mjs', 'installer/run.mjs', 'installer/menu.mjs', 'installer/package.json', 'installer/package-lock.json', 'scripts/fill-school.mjs', 'scripts/release-files.mjs', 'LICENSE'];
-writeFileSync('releases/ieum-installer.zip', zipSync(Object.fromEntries(TOOL.map((f) => [`ieum-installer/${f}`, readFileSync(f)]))));
+const TOOL = ['start.cmd', 'installer/ieum.mjs', 'installer/run.mjs', 'installer/menu.mjs', 'installer/screen.mjs', 'installer/job.mjs', 'installer/ui/index.html', 'installer/ui/ui.css', 'installer/ui/ui.js', 'public/fonts/HakgyoansimBareondotumR.otf', 'public/fonts/HakgyoansimBareondotumB.otf', 'public/fonts/OFL.txt', 'installer/package.json', 'installer/package-lock.json', 'scripts/fill-school.mjs', 'scripts/release-files.mjs', 'LICENSE'];
+writeFileSync('releases/ieum-installer.zip', zipSync(Object.fromEntries([...TOOL.map((f) => [f, readFileSync(f)]), ...Object.entries(await nodeFiles())].map(([f, body]) => [`ieum-installer/${f}`, body]))));
 console.log(`${dir}과 올릴 파일(ieum-${version}.json.gz, ieum-installer.zip)을 만들었습니다.`);

@@ -6,7 +6,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     defaults:
       run:
         shell: pwsh
@@ -23,11 +23,16 @@ jobs:
         working-directory: 'C:\시험 폴더\이음 교무실'
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npx vitest run tests/installer.test.ts tests/school.test.ts
-      - name: 시작 파일과 차림표
+          npx vitest run tests/installer.test.ts tests/school.test.ts tests/screen.test.ts
+      - name: 묶음에 넣는 Node 풀기
+        working-directory: 'C:\시험 폴더\이음 교무실'
+        run: node scripts/bundle-node.mjs
+      - name: Node가 없는 PC에서 시작 파일과 차림표
         working-directory: 'C:\시험 폴더\이음 교무실'
         run: |
-          $out = "0" | cmd /c start.cmd 2>&1 | Out-String
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          if (Get-Command node -ErrorAction SilentlyContinue) { throw "Node가 아직 보입니다" }
+          $out = "0" | cmd /c start.cmd menu 2>&1 | Out-String
           Write-Host $out
           if ($out -notmatch "1\. 학교 설치") { throw "차림표가 나오지 않았습니다" }
       - name: 두 도구 켜기

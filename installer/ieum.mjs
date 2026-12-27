@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { check, fillFiles } from '../scripts/fill-school.mjs';
 import { readRelease, sha, unpackRelease } from '../scripts/release-files.mjs';
-import { allowDomain, cloudflareAccounts, enableApi, firebase, firebaseShow, firebaseUser, useGoogle, wrangler, wranglerJson, wranglerShow } from './run.mjs';
+import { allowDomain, cloudflareAccounts, enableApi, firebase, firebaseUser, googleLogin, logout, useGoogle, wrangler, wranglerJson, wranglerShow } from './run.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const RELEASES = process.env.IEUM_RELEASES ?? join(here, '../releases');
@@ -23,13 +23,40 @@ const FEED = process.env.IEUM_FEED ?? (process.env.IEUM_RELEASES ? '' : `${HOME.
 export const SCHOOLS = join(here, 'schools');
 
 class Stop extends Error {}
-const say = (s) => console.log(s);
 const ask = async (q) => {
   const io = createInterface({ input: process.stdin, output: process.stdout });
   try { return (await io.question(`${q} `)).trim(); } finally { io.close(); }
 };
-async function confirm(q) {
-  if (!/^(네|예|y|yes)$/i.test(await ask(`${q} (네/아니요)`))) throw new Stop('멈췄습니다. 바뀐 것은 없습니다.');
+const yes = async (q) => /^(네|예|y|yes)$/i.test(await ask(`${q} (네/아니요)`));
+/** 묻고 알리는 방법. 여기 적힌 것은 번호 차림표용이고, 설치 화면은 job.mjs가 바꿔 끼운다. */
+export const ui = {
+  say: (s) => console.log(s),
+  /** 지금 하는 일 한 줄 */
+  step: (s) => console.log(s),
+  fail: (s) => console.log(s),
+  /** 설치가 어디까지 왔는지(화면에만 보인다) */
+  phase() {},
+  finish() {},
+  confirm: (q) => yes(q),
+  /** 여러 칸을 묻는다. 칸: {key, label, hint, pattern, error, options} */
+  async form(title, fields) {
+    const answer = {};
+    for (const f of fields) {
+      f.options?.forEach((o, i) => console.log(`${i + 1}. ${o.label}`));
+      const text = await ask(`${f.label}${f.options ? ' 번호' : f.hint ? `(${f.hint})` : ''}:`);
+      answer[f.key] = f.options ? f.options[Number(text) - 1]?.value : text;
+    }
+    return answer;
+  },
+  /** 나이스 인증키. true면 Cloudflare 도구가 보이지 않게 직접 묻는다. 빈 글자면 넣지 않는다. */
+  async key(optional) {
+    console.log('급식과 학사일정에는 나이스(NEIS) 인증키가 필요합니다. Cloudflare 도구가 물으면 키를 붙여넣고 Enter를 눌러 주세요. 이 도구는 키를 저장하지 않습니다.');
+    return !optional || (await yes('인증키를 넣을까요?')) ? true : '';
+  },
+};
+const say = (s) => ui.say(s), step = (s) => ui.step(s);
+async function confirm(q, button) {
+  if (!(await ui.confirm(q, button))) throw new Stop('멈췄습니다. 바뀐 것은 없습니다.');
 }
 
 // 버전과 학교 영문 이름의 모양
@@ -54,7 +81,7 @@ async function online() {
   }
   return found;
 }
-async function newest() {
+export async function newest() {
   const here = existsSync(RELEASES) ? readdirSync(RELEASES).filter((v) => VERSION.test(v)) : [];
   const version = [...here, ...Object.keys(await online())].sort(compare).at(-1);
   if (!version) throw new Stop('배포 묶음이 없습니다.');
@@ -66,7 +93,7 @@ export async function getRelease(version) {
   if (existsSync(dir)) try { return readRelease(dir); } catch (e) { if (!FEED) throw e; }
   const file = (await online())[version];
   if (!file) throw new Stop(`${version} 묶음을 찾지 못했습니다.`);
-  say(`${version} 묶음을 내려받습니다.`);
+  step(`${version} 묶음을 내려받습니다.`);
   const res = await fetch(file.url).catch(() => null);
   if (!res?.ok) throw new Stop('묶음을 내려받지 못했습니다. 잠시 뒤에 다시 해 주세요.');
   const data = Buffer.from(await res.arrayBuffer());
@@ -100,8 +127,9 @@ async function patient(work) {
 }
 
 async function login() {
-  if (!firebaseUser()) { say('구글 로그인 창을 엽니다. 학교에서 쓸 구글 계정으로 로그인해 주세요.\n먼저 영어로 Gemini 사용과 사용 정보 수집을 물으면 둘 다 n을 적고 Enter를 누르세요.'); firebaseShow(['login']); }
-  if (!cloudflareAccounts().length) { say('Cloudflare 로그인 창을 엽니다.'); wranglerShow(['login']); }
+  step('로그인한 계정을 확인합니다.');
+  if (!firebaseUser()) { step('구글 로그인 창을 엽니다. 학교에서 쓸 구글 계정으로 로그인해 주세요.'); googleLogin(); }
+  if (!cloudflareAccounts().length) { step('Cloudflare 로그인 창을 엽니다. 로그인한 뒤 허용(Allow)을 눌러 주세요.'); wranglerShow(['login']); }
   const google = firebaseUser(), accounts = cloudflareAccounts();
   if (!google || !accounts.length) throw new Stop('로그인을 마치지 못했습니다. 다시 실행해 주세요.');
   useGoogle(google);
@@ -118,14 +146,15 @@ export function prepare(config, cloudflare, version, previous, work) {
   writeFileSync(join(work, 'wrangler.toml'), `name = "${cloudflare.project}"\npages_build_output_dir = "web"\ncompatibility_date = "${release.compatibilityDate}"\n`);
 }
 const pushRules = (config, work) => {
-  say('보안 규칙을 올립니다.');
+  step('보안 규칙을 올립니다.');
   firebase(['deploy', '--only', 'firestore:rules', '--config', join(work, 'rules/firebase.json'), '--project', config.firebase.projectId]);
 };
 const pushWeb = (cloudflare, work) => {
-  say('화면을 올립니다.');
+  step('화면을 올립니다.');
   wrangler(['pages', 'deploy', 'web', '--project-name', cloudflare.project, '--branch', 'main', '--commit-dirty=true'], { cwd: work, account: cloudflare.account });
 };
 async function waitFor(config, version) {
+  step('올린 화면이 열리는지 확인합니다.');
   for (let i = 0; i < 24; i++) {
     try { if ((await readSite(config.siteUrl)).version === version) return true; } catch { /* 새 주소는 열리기까지 시간이 걸린다 */ }
     await new Promise((r) => setTimeout(r, 5000));
@@ -134,17 +163,24 @@ async function waitFor(config, version) {
   return false;
 }
 
-async function askAdmin() {
-  const operatorName = await ask('관리자 이름(처리방침과 약관에 나옵니다):');
-  const operatorEmail = (await ask('관리자 구글 이메일(학교를 개설할 계정. 처리방침과 약관에 나옵니다):')).toLowerCase();
+async function askAdmin(title, now = {}, more = []) {
+  const answer = await ui.form(title, [
+    { key: 'operatorName', label: '관리자 이름', hint: '처리방침과 약관에 나옵니다', error: '이름을 적어 주세요.', value: now.operatorName },
+    { key: 'operatorEmail', label: '관리자 구글 이메일', hint: '학교를 개설할 계정. 처리방침과 약관에 나옵니다', pattern: '\\s*[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}\\s*', error: '이메일을 확인해 주세요.', value: now.operatorEmail },
+    ...more,
+  ]);
+  const operatorName = answer.operatorName.trim(), operatorEmail = answer.operatorEmail.trim().toLowerCase();
   if (!operatorName || !/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(operatorEmail)) throw new Stop('이름과 이메일을 확인해 주세요.');
-  return { operatorName, operatorEmail };
+  return { ...answer, operatorName, operatorEmail };
 }
 
-async function install() {
+/** @param {string} [again] 이어서 설치할 학교 영문 이름 */
+async function install(again) {
+  ui.phase('계정 연결');
   const { google, accounts } = await login();
   say(`구글 계정: ${google}`);
-  const id = await ask('학교 영문 이름(주소에 들어갑니다. 예: haneul-school):');
+  ui.phase('학교 정보');
+  const id = again || (await ui.form('학교 주소', [{ key: 'id', label: '학교 영문 이름', hint: '주소에 들어갑니다. 예: haneul-school', pattern: '[a-z][a-z0-9\\-]{4,28}[a-z0-9]', error: '영어 소문자로 시작해 소문자, 숫자, -로 6~30자를 적어 주세요.' }])).id;
   if (!NAME.test(id)) throw new Stop('영어 소문자로 시작해 소문자, 숫자, -로 6~30자를 적어 주세요.');
 
   // 어디까지 했는지 적어 두고, 다시 실행하면 이어서 한다. 비밀값은 적지 않는다.
@@ -155,21 +191,23 @@ async function install() {
   if (state.done) throw new Stop(`이미 설치한 학교입니다: ${state.siteUrl}\n새 버전은 업데이트로 올려 주세요.`);
   if (state.google && state.google !== google) throw new Stop(`처음에 ${state.google} 계정으로 시작했습니다. '계정 바꾸기'(account)로 그 계정에 로그인해 주세요.`);
 
+  // 키는 저장하지 않으므로, 넣기 전에 멈췄으면 이어 할 때 다시 묻는다.
+  let key;
   if (!state.operatorEmail) {
-    const { operatorName, operatorEmail } = await askAdmin();
-    let account = accounts[0].id;
-    if (accounts.length > 1) {
-      accounts.forEach((a, i) => say(`${i + 1}. ${a.name}`));
-      account = accounts[Number(await ask('어느 Cloudflare 계정에 만들까요? 번호:')) - 1]?.id;
-      if (!account) throw new Stop('번호를 확인해 주세요.');
-    }
-    await confirm(`${google} 계정에 Firebase와 Cloudflare 프로젝트 '${id}'를 새로 만듭니다.\n관리자: ${operatorName}, ${operatorEmail}\n이메일이 틀리면 학교를 개설할 수 없습니다. 맞나요?`);
+    const several = accounts.length > 1 ? [{ key: 'account', label: 'Cloudflare 계정', options: accounts.map((a) => ({ value: a.id, label: a.name })) }] : [];
+    const { operatorName, operatorEmail, account = several.length ? '' : accounts[0].id } = await askAdmin('관리자', {}, several);
+    if (!accounts.some((a) => a.id === account)) throw new Stop('Cloudflare 계정 번호를 확인해 주세요.');
+    key = await ui.key(true);
+    ui.phase('확인');
+    await confirm(`${google} 계정에 Firebase와 Cloudflare 프로젝트 '${id}'를 새로 만듭니다.\n관리자: ${operatorName}, ${operatorEmail}\n이메일이 틀리면 학교를 개설할 수 없습니다. 맞나요?`, '설치 시작');
     save({ google, operatorName, operatorEmail, account });
   }
   const P = ['--project', id];
+  if (!state.neisAsked) key ??= await ui.key(true);
+  ui.phase('설치 진행');
 
   if (!state.projectReady) {
-    say('Firebase 프로젝트를 만듭니다.');
+    step('Firebase 프로젝트를 만듭니다.');
     if (firebase(['projects:list']).some((p) => p.projectId === id)) {
       // 전에 만들다 멈췄거나 관리자가 웹에서 먼저 만든 빈 프로젝트만 쓴다. 자료가 있을 수 있는 곳에는 설치하지 않는다.
       if (!state.creating && (firebase(['apps:list', ...P]).length || hasDatabase(P))) throw new Stop(`'${id}'에는 이미 쓰는 앱이나 자료가 있습니다. 다른 이름으로 설치해 주세요.`);
@@ -188,21 +226,21 @@ async function install() {
   }
 
   if (!state.firebase) {
-    say('앱 연결 정보를 받습니다.');
+    step('앱 연결 정보를 받습니다.');
     const appId = (firebase(['apps:list', 'WEB', ...P])[0] ?? firebase(['apps:create', 'WEB', 'ieum', ...P])).appId;
     const { apiKey, authDomain, projectId } = firebase(['apps:sdkconfig', 'WEB', appId, ...P]).sdkConfig;
     save({ firebase: { apiKey, authDomain, projectId, appId } });
   }
 
   if (!state.databaseReady) {
-    say('데이터베이스를 서울에 만듭니다.');
+    step('데이터베이스를 서울에 만듭니다.');
     await patient(() => enableApi(id, 'firestore.googleapis.com'));
     await patient(() => hasDatabase(P) || firebase(['firestore:databases:create', '(default)', '--location', 'asia-northeast3', '--delete-protection', 'ENABLED', ...P]));
     save({ databaseReady: true });
   }
 
   if (!state.siteUrl) {
-    say('Cloudflare 프로젝트를 만듭니다.');
+    step('Cloudflare 프로젝트를 만듭니다.');
     if (pagesHost(id, state.account) && !state.creatingSite) throw new Stop(`Cloudflare에 이미 '${id}' 프로젝트가 있습니다. 다른 이름으로 설치해 주세요.`);
     save({ creatingSite: true });
     if (!pagesHost(id, state.account)) wrangler(['pages', 'project', 'create', id, '--production-branch', 'main', '--force'], { account: state.account, cwd: folder });
@@ -213,7 +251,7 @@ async function install() {
   }
 
   if (!state.loginReady) {
-    say('구글 로그인과 학교 코드 입장을 켭니다.');
+    step('구글 로그인과 학교 코드 입장을 켭니다.');
     const auth = { providers: { anonymous: true, googleSignIn: { oAuthBrandDisplayName: '이음 교무실', supportEmail: google, authorizedRedirectUris: [`https://${state.firebase.authDomain}/__/auth/handler`] } } };
     writeFileSync(join(folder, 'firebase.json'), JSON.stringify({ auth }));
     await patient(() => firebase(['deploy', '--only', 'auth', '--config', join(folder, 'firebase.json'), ...P]));
@@ -223,8 +261,7 @@ async function install() {
 
   const cloudflare = { project: id, account: state.account };
   if (!state.neisAsked) {
-    say('급식과 학사일정에는 나이스(NEIS) 인증키가 필요합니다. 아래 물음에 키를 붙여넣고 Enter를 눌러 주세요. 이 도구는 키를 저장하지 않습니다.');
-    if (/^(네|예|y|yes)$/i.test(await ask('지금 인증키를 넣을까요? (네/아니요)'))) putKey(cloudflare);
+    if (key) putKey(cloudflare, key);
     save({ neisAsked: true });
   }
 
@@ -240,10 +277,14 @@ async function install() {
   const list = `https://firestore.googleapis.com/v1/projects/${id}/databases/(default)/documents/directory`;
   for (let i = 0; i < 24 && !(await fetch(list)).ok; i++) await new Promise((r) => setTimeout(r, 5000));
   save({ done: true });
+  ui.finish({ siteUrl });
   say(`\n${opened ? '설치를 마쳤습니다' : '설치는 끝났고 주소가 열리기를 기다리면 됩니다'}(${version}).\n학교 주소: ${siteUrl}\n다음: ${siteUrl}/admin 을 열어 ${operatorEmail}로 로그인하고 학교를 개설해 주세요.\n나이스 인증키는 언제든 넣거나 바꿀 수 있습니다.`);
 }
-const putKey = ({ project, account }) => {
-  if (!wranglerShow(['pages', 'secret', 'put', 'NEIS_API_KEY', '--project-name', project], { account })) throw new Stop('인증키를 넣지 못했습니다. 다시 실행해 주세요.');
+const putKey = ({ project, account }, key) => {
+  step('나이스 인증키를 넣습니다.');
+  const args = ['pages', 'secret', 'put', 'NEIS_API_KEY', '--project-name', project];
+  if (key !== true) wrangler(args, { account, input: key });
+  else if (!wranglerShow(args, { account })) throw new Stop('인증키를 넣지 못했습니다. 다시 실행해 주세요.');
 };
 const hasDatabase = (P) => {
   // 새 프로젝트는 데이터베이스 기능이 꺼져 있어 목록을 묻는 명령이 실패한다.
@@ -265,13 +306,14 @@ async function change(address, pick) {
   // 계정 번호는 공개 파일에 적지 않으므로, 이 주소를 가진 계정을 찾는다.
   const account = accounts.find((a) => pagesHost(project, a.id) === host)?.id;
   if (!account || !firebase(['projects:list']).some((p) => p.projectId === config.firebase.projectId)) throw new Stop(`지금 로그인한 계정(${google})으로는 이 학교를 고칠 수 없습니다. '계정 바꾸기'(account)로 설치할 때 쓴 계정에 로그인해 주세요.`);
-  await confirm(next.version === site.version ? `${config.siteUrl}에 지금 버전 ${next.version}을 다시 올립니다. 계속할까요?` : `${config.siteUrl}을 ${site.version}에서 ${next.version}으로 바꿉니다. 계속할까요?`);
+  await confirm(next.version === site.version ? `${config.siteUrl}에 지금 버전 ${next.version}을 다시 올립니다. 계속할까요?` : `${config.siteUrl}을 ${site.version}에서 ${next.version}으로 바꿉니다. 계속할까요?`, next.button);
   const cloudflare = { project, account }, work = join(SCHOOLS, project, 'work');
   prepare(config, cloudflare, next.version, next.previous, work);
-  if (next.key) putKey(cloudflare);
+  if (next.key) putKey(cloudflare, next.key);
   // 새 규칙은 이전 화면에서도 돌아가게 만든다. 그래서 올릴 때는 규칙부터, 되돌릴 때는 화면부터 바꾼다.
   if (next.back) { pushWeb(cloudflare, work); pushRules(config, work); } else { pushRules(config, work); pushWeb(cloudflare, work); }
   if (await waitFor(config, next.version)) say(`마쳤습니다. 지금 버전: ${next.version}`);
+  ui.finish({ siteUrl: config.siteUrl });
 }
 
 /** from 다음 버전부터 바뀐 내용을 보여 주고, 새 버전과 처리방침·약관 변경을 돌려준다. */
@@ -297,27 +339,26 @@ export const commands = {
   update: (address) => change(address, async ({ version, config }) => {
     const next = await news(version);
     if (!next) throw new Stop(`이미 최신 버전입니다(${version}).`);
-    if (next.policy.length) await confirm('\n처리방침이나 약관이 바뀝니다. 시행 7일 전에 학교 교직원에게 알렸나요?');
-    return { version: next.version, previous: version, policyLog: [...(config.policyLog ?? []), ...next.policy] };
+    if (next.policy.length) await confirm('\n처리방침이나 약관이 바뀝니다. 시행 7일 전에 학교 교직원에게 알렸나요?', '알렸습니다');
+    return { version: next.version, previous: version, button: '업데이트', policyLog: [...(config.policyLog ?? []), ...next.policy] };
   }),
   rollback: (address) => change(address, ({ version, previous, config }) => {
     if (!previous) throw new Stop(`되돌릴 앞 버전이 없습니다(지금 ${version}).`);
     say('자료는 그대로 두고 규칙과 화면만 되돌립니다.');
-    return { version: previous, previous: null, back: true, policyLog: (config.policyLog ?? []).filter((x) => compare(x.version, previous) <= 0) };
+    return { version: previous, previous: null, back: true, button: '되돌리기', policyLog: (config.policyLog ?? []).filter((x) => compare(x.version, previous) <= 0) };
   }),
   repair: (address) => change(address, ({ version, previous }) => ({ version, previous })),
   // 키는 화면을 다시 올려야 적용된다.
-  neis: (address) => change(address, ({ version, previous }) => ({ version, previous, key: true })),
+  neis: (address) => change(address, async ({ version, previous }) => ({ version, previous, key: await ui.key(false) })),
   admin: (address) => change(address, async ({ version, previous, config }) => {
     say(`지금 관리자: ${config.operatorName}, ${config.operatorEmail}`);
-    const admin = await askAdmin();
+    const admin = await askAdmin('새 관리자', config);
     await confirm(`새 관리자: ${admin.operatorName}, ${admin.operatorEmail}\n맞나요?`);
     return { version, previous, admin };
   }),
   async account() {
-    await confirm('이 컴퓨터의 Firebase와 Cloudflare 도구에서 로그아웃하고 다시 로그인합니다. 계속할까요?');
-    firebaseShow(['logout']);
-    wranglerShow(['logout']);
+    await confirm('이 컴퓨터의 Firebase와 Cloudflare 도구에서 로그아웃하고 다시 로그인합니다. 계속할까요?', '계정 바꾸기');
+    logout();
     const { google, accounts } = await login();
     say(`로그인했습니다. 구글: ${google}, Cloudflare: ${accounts.map((a) => a.name).join(', ')}`);
   },
@@ -328,7 +369,7 @@ export const ALONE = ['install', 'account'];
 /** 명령 하나를 돌린다. 멈추면 까닭과 다음에 할 일을 알리고 false를 돌려준다. */
 export async function run(name, address) {
   try { await commands[name](address); return true; } catch (e) {
-    say(e instanceof Stop ? e.message : `${e.message}\n\n${{ install: '설치를 다시 실행하면 이어서 합니다.', rollback: "되돌리다 멈췄으면 '다시 올리기'(repair)로 지금 화면에 맞는 규칙을 다시 올려 주세요." }[name] ?? '같은 일을 다시 실행해 주세요.'}`);
+    ui.fail(e instanceof Stop ? e.message : `${e.message}\n\n${{ install: '설치를 다시 실행하면 이어서 합니다.', rollback: "되돌리다 멈췄으면 '다시 올리기'(repair)로 지금 화면에 맞는 규칙을 다시 올려 주세요." }[name] ?? '같은 일을 다시 실행해 주세요.'}`);
     return false;
   }
 }

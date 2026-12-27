@@ -15,6 +15,8 @@ process.env.IEUM_RELEASES = temp;
 process.env.IEUM_FEED = 'https://feed.test/releases';
 // @ts-expect-error node로 바로 부르는 스크립트라 타입 파일이 없다
 const { compare, getRelease, prepare, readSite } = await import('../installer/ieum.mjs');
+// @ts-expect-error node로 바로 부르는 스크립트라 타입 파일이 없다
+const { firebaseUser } = await import('../installer/run.mjs');
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
 const config = {
@@ -116,3 +118,11 @@ describe('메일과 방문자 삭제', () => {
     expect(cutoffDate(new Date('2026-12-24T16:00:00Z'))).toBe('2025-12-25');
   });
 });
+
+it('로그인한 적이 없는 컴퓨터에서는 구글 계정이 빈 글자다', () => {
+  const { XDG_CONFIG_HOME: before } = process.env;
+  process.env.XDG_CONFIG_HOME = join(temp, 'no-login');
+  try { expect(firebaseUser()).toBe(''); } finally {
+    if (before === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = before;
+  }
+}, 20_000);

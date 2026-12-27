@@ -8,9 +8,9 @@ const root = (name) => dirname(require.resolve(`${name}/package.json`));
 const FIREBASE = join(root('firebase-tools'), 'lib/bin/firebase.js');
 const WRANGLER = join(root('wrangler'), 'bin/wrangler.js');
 
-function run(tool, args, { cwd, account, show = false } = {}) {
+function run(tool, args, { cwd, account, input, show = false } = {}) {
   const env = { ...process.env, ...(account && { CLOUDFLARE_ACCOUNT_ID: account }) };
-  return spawnSync(process.execPath, [tool, ...args], { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: show ? 'inherit' : ['ignore', 'pipe', 'pipe'] });
+  return spawnSync(process.execPath, [tool, ...args], { cwd, env, input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: show ? 'inherit' : [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
 }
 const fail = (what, text) => { throw new Error(`${what}\n${text.trim().slice(-1500)}`); };
 
@@ -34,11 +34,16 @@ export function wrangler(args, options) {
 export const wranglerJson = (args, options) => JSON.parse(wrangler([...args, '--json'], options));
 
 /** 로그인 창처럼 화면과 입력이 필요한 명령 */
-export const firebaseShow = (args) => run(FIREBASE, args, { show: true }).status === 0;
+// --reauth로 부르면 Gemini 사용과 사용 정보 수집을 묻지 않고 둘 다 꺼진 채로 로그인한다.
+export const googleLogin = () => run(FIREBASE, ['login', '--reauth', '--interactive'], { show: true });
+export function logout() {
+  run(FIREBASE, ['logout'], { show: true });
+  run(WRANGLER, ['logout'], { show: true });
+}
 export const wranglerShow = (args, options) => run(WRANGLER, args, { ...options, show: true }).status === 0;
 
-/** 로그인한 구글 계정의 이메일. 로그인하지 않았으면 빈 글자. */
-export const firebaseUser = () => firebase(['login:list'])[0]?.user?.email ?? '';
+/** 로그인한 구글 계정의 이메일. 로그인하지 않았으면 빈 글자(이때 도구는 목록을 아예 주지 않는다). */
+export const firebaseUser = () => firebase(['login:list'])?.[0]?.user?.email ?? '';
 
 export function cloudflareAccounts() {
   const r = run(WRANGLER, ['whoami', '--json']);
