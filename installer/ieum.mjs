@@ -197,13 +197,13 @@ async function install(again) {
     const several = accounts.length > 1 ? [{ key: 'account', label: 'Cloudflare 계정', options: accounts.map((a) => ({ value: a.id, label: a.name })) }] : [];
     const { operatorName, operatorEmail, account = several.length ? '' : accounts[0].id } = await askAdmin('관리자', {}, several);
     if (!accounts.some((a) => a.id === account)) throw new Stop('Cloudflare 계정 번호를 확인해 주세요.');
-    key = await ui.key(true);
+    key = await askKey(true);
     ui.phase('확인');
     await confirm(`${google} 계정에 Firebase와 Cloudflare 프로젝트 '${id}'를 새로 만듭니다.\n관리자: ${operatorName}, ${operatorEmail}\n이메일이 틀리면 학교를 개설할 수 없습니다. 맞나요?`, '설치 시작');
     save({ google, operatorName, operatorEmail, account });
   }
   const P = ['--project', id];
-  if (!state.neisAsked) key ??= await ui.key(true);
+  if (!state.neisAsked) key ??= await askKey(true);
   ui.phase('설치 진행');
 
   if (!state.projectReady) {
@@ -286,6 +286,23 @@ const putKey = ({ project, account }, key) => {
   if (key !== true) wrangler(args, { account, input: key });
   else if (!wranglerShow(args, { account })) throw new Stop('인증키를 넣지 못했습니다. 다시 실행해 주세요.');
 };
+/** 인증키를 받아 나이스에 맞는지 물어본다. 틀리면 다시 받는다. true(Cloudflare 도구가 직접 묻는 경우)는 확인할 수 없다. */
+async function askKey(optional) {
+  for (let problem; ; problem = '나이스가 모르는 인증키입니다. 받은 키를 그대로 다시 붙여넣어 주세요.') {
+    const key = await ui.key(optional, problem);
+    if (!key || key === true || !(await wrongKey(key))) return key;
+  }
+}
+export async function wrongKey(key, get = fetch) {
+  try {
+    const res = await get(`https://open.neis.go.kr/hub/schoolInfo?${new URLSearchParams({ Type: 'json', pSize: '1', KEY: key })}`, { signal: AbortSignal.timeout(15_000) });
+    const body = await res.json();
+    if (body.RESULT?.CODE === 'ERROR-290') return true;
+    if (body.schoolInfo) return false;
+  } catch { /* 아래에서 알린다 */ }
+  say('나이스에 연결하지 못해 인증키가 맞는지 확인하지 못했습니다. 그대로 넣습니다.');
+  return false;
+}
 const hasDatabase = (P) => {
   // 새 프로젝트는 데이터베이스 기능이 꺼져 있어 목록을 묻는 명령이 실패한다.
   try { return firebase(['firestore:databases:list', ...P]).length > 0; }
@@ -349,7 +366,7 @@ export const commands = {
   }),
   repair: (address) => change(address, ({ version, previous }) => ({ version, previous })),
   // 키는 화면을 다시 올려야 적용된다.
-  neis: (address) => change(address, async ({ version, previous }) => ({ version, previous, key: await ui.key(false) })),
+  neis: (address) => change(address, async ({ version, previous }) => ({ version, previous, key: await askKey(false) })),
   admin: (address) => change(address, async ({ version, previous, config }) => {
     say(`지금 관리자: ${config.operatorName}, ${config.operatorEmail}`);
     const admin = await askAdmin('새 관리자', config);

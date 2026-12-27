@@ -101,7 +101,7 @@ function question(q) {
   });
   return el('form', { className: 'ask', noValidate: true, onsubmit: submit },
     el('h3', { textContent: q.title }), q.text ? el('p', { className: 'text sub', textContent: q.text }) : null,
-    ...q.fields.map((f, i) => el('div', { className: 'field' }, el('label', { htmlFor: f.key, textContent: f.label }), el('p', { className: 'sub', id: `${f.key}-hint`, textContent: f.hint ?? '' }), inputs[i])),
+    ...q.fields.map((f, i) => el('div', { className: 'field' }, el('label', { htmlFor: f.key, textContent: f.label }), el('p', { className: 'sub', id: `${f.key}-hint`, textContent: f.hint ?? '' }), inputs[i], f.problem ? el('p', { className: 'error', textContent: f.problem }) : null)),
     el('div', { className: 'row' }, el('button', { className: 'btn main', textContent: '다음' }), q.optional ? button('나중에 넣기', guard(() => answer({}))) : null, stop));
 }
 

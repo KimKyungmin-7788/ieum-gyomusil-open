@@ -90,7 +90,7 @@ export function AppShell() {
           <Route path="manage" element={access.kind === 'admin' ? <ManagePage /> : <Navigate to="../home" replace />} />
         </Route>
         <Route path="myclass" element={null} />
-        <Route path="*" element={<Navigate to="office/home" replace />} />
+        <Route path="*" element={<Navigate to="/app/office/home" replace />} />
       </Route>
     </Routes>
   );

@@ -14,10 +14,10 @@ Object.assign(ui, {
   finish: (result) => send({ type: 'finish', result }),
   confirm: (text, button = '계속하기') => ask({ kind: 'confirm', text, button }),
   form: (title, fields) => ask({ kind: 'form', title, fields }),
-  key: async (optional) => (await ask({
+  key: async (optional, problem) => (await ask({
     kind: 'form', title: '나이스 인증키', optional,
     text: '급식과 학사일정에 씁니다. 이 PC에 저장하지 않고 학교 Cloudflare에 바로 넣습니다.',
-    fields: [{ key: 'key', label: '인증키', secret: true, error: '인증키를 붙여넣어 주세요.' }],
+    fields: [{ key: 'key', label: '인증키', secret: true, problem, error: '인증키를 붙여넣어 주세요.' }],
   })).key?.trim() ?? '',
 });
 

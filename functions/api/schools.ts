@@ -1,5 +1,6 @@
 // NEIS 학교 검색. 인증키는 Cloudflare 환경변수에만 있다.
 import { json, type Env } from '../../server/env';
+import { neisFail, neisRows } from '../../server/neis';
 
 type NeisRow = {
   ATPT_OFCDC_SC_CODE: string;
@@ -21,10 +22,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   url.searchParams.set('SCHUL_NM', q);
   if (env.NEIS_API_KEY) url.searchParams.set('KEY', env.NEIS_API_KEY);
 
-  const res = await fetch(url.toString());
-  if (!res.ok) return json({ error: 'NEIS에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }, 502);
-  const data = (await res.json()) as { schoolInfo?: [unknown, { row: NeisRow[] }] };
-  const rows = data.schoolInfo?.[1]?.row ?? [];
+  const rows = await neisRows<NeisRow>(url, 'schoolInfo');
+  if (!rows) return neisFail();
 
   return json({
     schools: rows.map((r) => ({

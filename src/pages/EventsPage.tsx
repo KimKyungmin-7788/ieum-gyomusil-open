@@ -55,6 +55,7 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
   const [opened, setOpened] = useState<SchoolEvent | null>(null);
   const [dayOpen, setDayOpen] = useState<string | null>(null);
   const [holidays, setHolidays] = useState<Map<string, string>>(new Map());
+  const [holidayFail, setHolidayFail] = useState(false);
   const school = access.kind === 'admin' || access.kind === 'device' ? access.school : null;
 
   // 폰에서는 이번 달을 열면 오늘 줄로 내려 준다.
@@ -82,14 +83,19 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
     let alive = true;
     const qs = `office=${school.neisOfficeCode}&school=${school.neisSchoolCode}&from=${from.replace(/-/g, '')}&to=${to.replace(/-/g, '')}`;
     fetch(`/api/holidays?${qs}`)
-      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('holidays_unavailable'))))
       .then(({ items }: { items: { date: string; name: string }[] }) => {
         if (!alive) return;
         const map = new Map<string, string>();
         for (const h of items) map.set(h.date, map.has(h.date) ? `${map.get(h.date)} · ${h.name}` : h.name);
         setHolidays(map);
+        setHolidayFail(false);
       })
-      .catch(() => alive && setHolidays(new Map()));
+      .catch(() => {
+        if (!alive) return;
+        setHolidays(new Map());
+        setHolidayFail(true);
+      });
     return () => {
       alive = false;
     };
@@ -173,6 +179,7 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
       >
         {head}
       </CalHead>
+      {holidayFail && <p className="muted">공휴일을 불러오지 못했습니다.</p>}
 
       {isPhone ? (
         <ul className="ev-agenda">

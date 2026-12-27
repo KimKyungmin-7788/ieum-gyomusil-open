@@ -1,5 +1,6 @@
 // 달력에 표시할 공휴일(명절, 국경일, 대체공휴일, 선거일 등). NEIS 학사일정 중 '공휴일'로 등록된 날만 가져온다.
 import { json, type Env } from '../../server/env';
+import { neisFail, neisRows } from '../../server/neis';
 
 type Row = { AA_YMD: string; EVENT_NM: string; SBTR_DD_SC_NM?: string };
 
@@ -23,10 +24,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   url.searchParams.set('AA_TO_YMD', to);
   if (env.NEIS_API_KEY) url.searchParams.set('KEY', env.NEIS_API_KEY);
 
-  const res = await fetch(url.toString());
-  if (!res.ok) return json({ error: 'NEIS에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }, 502);
-  const data = (await res.json()) as { SchoolSchedule?: [unknown, { row?: Row[] }] };
-  const rows = data.SchoolSchedule?.[1]?.row ?? [];
+  const rows = await neisRows<Row>(url, 'SchoolSchedule');
+  if (!rows) return neisFail();
 
   const seen = new Set<string>();
   const items = rows

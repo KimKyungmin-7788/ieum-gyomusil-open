@@ -1,5 +1,6 @@
 // NEIS 급식(중식) 불러오기. 아침교실과 같은 방식: 화면은 학교 코드와 날짜만 보내고, 인증키는 서버에서 붙인다.
 import { json, type Env } from '../../server/env';
+import { neisFail, neisRows } from '../../server/neis';
 
 type MealRow = { MMEAL_SC_CODE?: string; DDISH_NM?: string; CAL_INFO?: string };
 
@@ -21,10 +22,8 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env }) => {
   url.searchParams.set('MLSV_YMD', date);
   if (env.NEIS_API_KEY) url.searchParams.set('KEY', env.NEIS_API_KEY);
 
-  const res = await fetch(url.toString());
-  if (!res.ok) return json({ error: 'NEIS에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }, 502);
-  const data = (await res.json()) as { mealServiceDietInfo?: [unknown, { row?: MealRow[] }] };
-  const rows = data.mealServiceDietInfo?.[1]?.row ?? [];
+  const rows = await neisRows<MealRow>(url, 'mealServiceDietInfo');
+  if (!rows) return neisFail();
   // 조식·석식이 있는 학교도 점심을 보여 준다. 중식(코드 2)이 없으면 첫 끼니.
   const lunch = rows.find((r) => String(r.MMEAL_SC_CODE) === '2') ?? rows[0];
 

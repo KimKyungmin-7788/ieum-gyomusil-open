@@ -35,6 +35,7 @@ export function WeeklyPage({ head }: { head?: ReactNode }) {
   const range = `${days[0].getMonth() + 1}/${days[0].getDate()}~${days[4].getMonth() + 1}/${days[4].getDate()}`;
   const school = signed ? access.school : null;
   const [holidays, setHolidays] = useState<Map<string, string>>(new Map());
+  const [holidayFail, setHolidayFail] = useState(false);
 
   // 공휴일: 월중행사 달력과 같이 NEIS 학사일정에서 그 주만 가져온다.
   useEffect(() => {
@@ -42,14 +43,19 @@ export function WeeklyPage({ head }: { head?: ReactNode }) {
     let alive = true;
     const qs = `office=${school.neisOfficeCode}&school=${school.neisSchoolCode}&from=${from.replace(/-/g, '')}&to=${to.replace(/-/g, '')}`;
     fetch(`/api/holidays?${qs}`)
-      .then((r) => (r.ok ? r.json() : { items: [] }))
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error('holidays_unavailable'))))
       .then(({ items }: { items: { date: string; name: string }[] }) => {
         if (!alive) return;
         const map = new Map<string, string>();
         for (const h of items) map.set(h.date, map.has(h.date) ? `${map.get(h.date)} · ${h.name}` : h.name);
         setHolidays(map);
+        setHolidayFail(false);
       })
-      .catch(() => alive && setHolidays(new Map()));
+      .catch(() => {
+        if (!alive) return;
+        setHolidays(new Map());
+        setHolidayFail(true);
+      });
     return () => {
       alive = false;
     };
@@ -185,6 +191,7 @@ export function WeeklyPage({ head }: { head?: ReactNode }) {
         </button>
         {head}
       </CalHead>
+      {holidayFail && <p className="muted">공휴일을 불러오지 못했습니다.</p>}
 
       {/* 화면용: 월중행사 달력과 같은 부서 색 태그 */}
       <ul className="wk-days">
