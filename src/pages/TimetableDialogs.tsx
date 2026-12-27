@@ -18,7 +18,7 @@ import { readTimetableFile, type ParsedCourse } from '../lib/timetableImport';
 
 type Tts = Partial<Record<CourseId, Timetable>>;
 
-function Dialog({ title, onClose, busy, children, foot, wide }: { title: string; onClose: () => void; busy?: boolean; children: ReactNode; foot: ReactNode; wide?: boolean }) {
+export function Dialog({ title, onClose, busy, children, foot, wide, className = '' }: { title: string; onClose: () => void; busy?: boolean; children: ReactNode; foot: ReactNode; wide?: boolean; className?: string }) {
   useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();
     window.addEventListener('keydown', esc);
@@ -26,7 +26,7 @@ function Dialog({ title, onClose, busy, children, foot, wide }: { title: string;
   }, [busy, onClose]);
   return (
     <div className="dialog-back" role="dialog" aria-modal="true" aria-label={title} onClick={() => !busy && onClose()}>
-      <div className={`card dialog event-dialog tt-dialog${wide ? ' wide' : ''}`} onClick={(e) => e.stopPropagation()}>
+      <div className={`card dialog event-dialog tt-dialog${wide ? ' wide' : ''} ${className}`} onClick={(e) => e.stopPropagation()}>
         <div className="event-dialog-head">
           <h2 className="card-title">{title}</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="닫기" disabled={busy}>

@@ -173,7 +173,7 @@ export function WeeklyPage({ head }: { head?: ReactNode }) {
   return (
     <div className="stack" style={{ gap: 14 }}>
       <CalHead
-        year={Number(titleYear)}
+        small={`${Number(titleYear)}년`}
         title={titleWeek}
         sub={range}
         unit="주"

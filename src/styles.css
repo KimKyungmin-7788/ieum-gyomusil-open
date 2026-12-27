@@ -707,6 +707,70 @@ button.pill:hover { border-color: var(--line); }
   .wk-card-note { max-width: none; text-align: left; }
 }
 
+/* 학사일정 */
+.sc-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.sc-bar .seg button { min-height: 34px; }
+.sc-year { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px 26px; align-items: start; }
+.sc-month h2 { font-size: 16px; font-weight: 700; padding-bottom: 6px; border-bottom: 1px solid var(--line); display: flex; align-items: baseline; gap: 6px; }
+.sc-month h2 small { font-size: 12px; font-weight: 400; color: var(--text-sub); }
+.sc-month.now h2 { color: var(--rose-strong); border-bottom: 2px solid var(--rose); }
+.sc-month ul { list-style: none; margin: 0; padding: 4px 0 0; }
+.sc-item { display: grid; grid-template-columns: 78px minmax(0, 1fr); gap: 8px; width: 100%; padding: 5px 4px; border: 0; border-radius: 8px; background: none; font: inherit; color: inherit; text-align: left; font-size: 13.5px; line-height: 1.4; }
+button.sc-item { cursor: pointer; }
+button.sc-item:hover { background: var(--rose-soft); }
+.sc-date { color: var(--text-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sc-item.past { color: var(--text-sub); }
+.sc-item.hol, .sc-item.hol .sc-date { color: #c62828; }
+.sc-name { word-break: keep-all; overflow-wrap: anywhere; }
+.sc-name small { color: var(--text-sub); font-size: 12px; margin-left: 5px; white-space: nowrap; }
+/* 월중행사 달력의 학사일정 띠. 여러 날이면 칸 사이를 넘어 이어진다. */
+.sc-band { flex: none; display: block; margin: 0 -5px 0 -4px; padding: 2px 8px; height: 21px; background: #e8e5f3; color: #40385f; font-size: 12px; font-weight: 700; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sc-band.start { margin-left: 0; border-radius: 6px 0 0 6px; }
+.sc-band.end { margin-right: 0; border-radius: 0 6px 6px 0; }
+.sc-band.start.end { border-radius: 6px; }
+.sc-band.none { visibility: hidden; }
+.sc-filter { display: flex; gap: 6px; flex-wrap: wrap; }
+.sc-filter button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; font: inherit; font-size: 13px; font-weight: 700; color: var(--text-sub); cursor: pointer; }
+.sc-filter button[aria-pressed='true'] { color: var(--text); border-color: #b9b2cb; background: #f6f4f9; }
+.sc-filter button[aria-pressed='false'] { text-decoration: line-through; }
+.sc-filter button[aria-pressed='false'] i { opacity: 0.35; }
+.sc-filter i { width: 9px; height: 9px; border-radius: 3px; }
+/* 나이스·엑셀 비교와 일정 추가 */
+.sc-dialog { max-width: 860px; }
+.sc-diff { width: 100%; border-collapse: collapse; font-size: 14px; }
+.sc-diff th { font-size: 13px; color: var(--text-sub); text-align: left; padding: 0 10px 8px; }
+.sc-diff td { padding: 11px 10px; border-top: 1px solid var(--line); vertical-align: middle; }
+.sc-diff td:last-child { text-align: right; }
+.sc-diff .d { display: block; color: var(--text-sub); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sc-diff .none { color: var(--text-sub); }
+.sc-diff mark { background: var(--rose-soft); color: var(--rose-strong); font-weight: 700; border-radius: 4px; padding: 0 3px; }
+.sc-diff .sc-kind { font-weight: 700; font-size: 13px; white-space: nowrap; }
+.sc-diff .seg button { min-height: 34px; white-space: nowrap; }
+.sc-courses { display: flex; gap: 6px; flex-wrap: wrap; }
+.sc-courses label { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; font-weight: 400; font-size: 14px; cursor: pointer; }
+.sc-courses input { accent-color: var(--rose); width: 17px; height: 17px; margin: 0; }
+.sc-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.sc-two .input { min-width: 0; }
+@media (max-width: 1240px) { .sc-year { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 767px) {
+  .sc-two { grid-template-columns: minmax(0, 1fr); }
+  .sc-year { grid-template-columns: 1fr; gap: 18px; }
+  .sc-item { grid-template-columns: 92px minmax(0, 1fr); min-height: 44px; align-items: center; font-size: 15px; }
+  .sc-bar .seg { width: 100%; }
+  .sc-bar .seg button { flex: 1; padding: 0 4px; min-height: 40px; }
+  .sc-diff thead { display: none; }
+  .sc-diff tr { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .sc-diff tr:first-child { border-top: 0; }
+  .sc-diff td { border: 0; padding: 0; }
+  .sc-diff td:first-child, .sc-diff td:last-child { grid-column: 1 / -1; }
+  .sc-diff td[data-t]::before { content: attr(data-t); display: block; font-size: 12px; color: var(--text-sub); }
+  .sc-diff .seg { width: 100%; margin-top: 4px; }
+  .sc-diff .seg button { flex: 1; min-height: 40px; }
+  .sc-filter { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .sc-filter button { flex: none; min-height: 40px; }
+  .ev-agenda .sc-band { margin: 0; border-radius: 6px; font-size: 14px; line-height: 22px; height: 26px; }
+}
+
 /* 인쇄용 학교 서식: 화면에서는 숨기고, 인쇄 단추를 누를 때만 이 표만 찍는다. */
 .wk-sheet { display: none; }
 .wk-title { text-align: center; font-size: 20pt; font-weight: 700; letter-spacing: 2px; margin: 0 0 4mm; }

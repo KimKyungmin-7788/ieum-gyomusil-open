@@ -5,9 +5,12 @@ import { EventDetail, EventDialog } from '../components/EventDialog';
 import { CalHead } from '../components/CalHead';
 import { IconClose, IconPlus } from '../components/Icons';
 import { deptColor } from '../lib/dept';
+import { useSchedule, weekLanes, yearOf, type ScheduleItem } from '../lib/schedule';
 import { useSession } from '../lib/session';
+import { courseLabel } from '../lib/timetable';
 import type { SchoolEvent } from '../lib/types';
 
+const SCHEDULE = '학사일정';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 
 function ymd(d: Date) {
@@ -54,8 +57,9 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
   const [adding, setAdding] = useState<string | null>(null);
   const [opened, setOpened] = useState<SchoolEvent | null>(null);
   const [dayOpen, setDayOpen] = useState<string | null>(null);
-  const [holidays, setHolidays] = useState<Map<string, string>>(new Map());
+  const [neisHolidays, setHolidays] = useState<Map<string, string>>(new Map());
   const [holidayFail, setHolidayFail] = useState(false);
+  const [hidden, setHidden] = useState<string[]>([]); // 꺼 둔 학사일정·부서
   const school = access.kind === 'admin' || access.kind === 'device' ? access.school : null;
 
   // 폰에서는 이번 달을 열면 오늘 줄로 내려 준다.
@@ -110,12 +114,38 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
     );
   }, [schoolId]);
 
+  // 학사일정. 2월과 3월이 함께 보이는 달은 두 학년도를 읽는다.
+  const yearA = useSchedule(schoolId, yearOf(from));
+  const yearB = useSchedule(schoolId, yearOf(to));
+  const schedule = useMemo(() => {
+    const items = [yearA, yearOf(from) === yearOf(to) ? null : yearB].flatMap((y) => (y && y !== 'fail' ? y.items : []));
+    return items.filter((x) => x.from <= to && x.to >= from);
+  }, [yearA, yearB, from, to]);
+  const bands = useMemo(() => schedule.filter((x) => !x.h), [schedule]);
+  // 공휴일은 띠 대신 빨간 날짜로 보인다. 나이스에 없는 날은 학사일정에 넣은 공휴일로 채운다.
+  const holidays = useMemo(() => {
+    const map = new Map(neisHolidays);
+    for (const x of schedule) if (x.h) for (const d of days.map(ymd)) if (x.from <= d && d <= x.to && !map.has(d)) map.set(d, x.name);
+    return map;
+  }, [neisHolidays, schedule, days]);
+  const lanes = useMemo(() => {
+    const map = new Map<string, (ScheduleItem | null)[]>();
+    if (hidden.includes(SCHEDULE)) return map;
+    const keys = days.map(ymd);
+    for (let i = 0; i < keys.length; i += 7) weekLanes(bands, keys.slice(i, i + 7)).forEach((c, j) => map.set(keys[i + j], c));
+    return map;
+  }, [bands, days, hidden]);
+  const shownDepts = useMemo(() => {
+    const used = new Set(events.map((e) => e.dept));
+    return [...deptNames.filter((d) => used.has(d)), ...[...used].filter((d) => !deptNames.includes(d))];
+  }, [deptNames, events]);
+
   const byDate = useMemo(() => {
     const map = new Map<string, SchoolEvent[]>();
-    for (const e of events) map.set(e.date, [...(map.get(e.date) ?? []), e]);
+    for (const e of events) if (!hidden.includes(e.dept)) map.set(e.date, [...(map.get(e.date) ?? []), e]);
     for (const list of map.values()) list.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
     return map;
-  }, [events]);
+  }, [events, hidden]);
 
   // 입력 창 목록: 부서 목록 + 이번 달에 쓰인 다른 부서
   const depts = useMemo(() => [...new Set([...deptNames, ...events.map((e) => e.dept)])], [deptNames, events]);
@@ -138,6 +168,32 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
       </button>
     );
   };
+
+  const band = (key: string) =>
+    lanes.get(key)?.map((x, i) => {
+      if (!x) return isPhone ? null : <span key={i} className="sc-band none" />;
+      const start = isPhone || x.from === key;
+      const end = isPhone || x.to === key;
+      const label = x.c.length ? `${x.name} (${x.c.map(courseLabel).join('·')})` : x.name;
+      const first = start || new Date(`${key}T00:00`).getDay() === 0;
+      return (
+        <span key={i} className={`sc-band${start ? ' start' : ''}${end ? ' end' : ''}`} title={label}>
+          {first ? label : '\u00a0'}
+        </span>
+      );
+    });
+
+  const filterButton = (name: string, color: string) => (
+    <button
+      key={name}
+      type="button"
+      aria-pressed={!hidden.includes(name)}
+      onClick={() => setHidden((h) => (h.includes(name) ? h.filter((x) => x !== name) : [...h, name]))}
+    >
+      <i style={{ background: color }} />
+      {name}
+    </button>
+  );
 
   const addButton = (date: string, label: string) => {
     return (
@@ -171,7 +227,7 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
     <div className="stack" style={{ gap: 14 }}>
       <div className={home ? 'home-block stack' : 'stack'} style={{ gap: 14 }}>
       <CalHead
-        year={cursor.year}
+        small={`${cursor.year}년`}
         title={`${cursor.month + 1}월${head ? '' : ' 월중행사'}`}
         unit="달"
         onMove={move}
@@ -180,6 +236,13 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
         {head}
       </CalHead>
       {holidayFail && <p className="muted">공휴일을 불러오지 못했습니다.</p>}
+
+      {!home && bands.length + shownDepts.length > 0 && (
+        <div className="sc-filter" role="group" aria-label="보이는 일정">
+          {bands.length > 0 && filterButton(SCHEDULE, '#8d83b5')}
+          {shownDepts.map((d) => filterButton(d, deptColor(d, deptNames).strong))}
+        </div>
+      )}
 
       {isPhone ? (
         <ul className="ev-agenda">
@@ -194,6 +257,7 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
                 </div>
                 <div className="ev-agenda-list">
                   {holidays.has(key) && <span className="ev-holiday">{holidays.get(key)}</span>}
+                  {band(key)}
                   {list.map(card)}
                 </div>
                 {addButton(key, dayLabel(d))}
@@ -222,6 +286,7 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
                   )}
                   {addButton(key, dayLabel(d))}
                 </div>
+                {band(key)}
                 {home && list.length > 1 ? compact(key, d, list) : list.map(card)}
               </div>
             );

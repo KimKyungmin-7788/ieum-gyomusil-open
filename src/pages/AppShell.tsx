@@ -28,6 +28,7 @@ import { FloorsPage } from './FloorsPage';
 import { HomePage } from './HomePage';
 import { ManagePage } from './ManagePage';
 import { RoomsPage } from './RoomsPage';
+import { SchedulePage } from './SchedulePage';
 import { TimetablePage } from './TimetablePage';
 import { VisitorsPage } from './VisitorsPage';
 import { WeeklyPage } from './WeeklyPage';
@@ -63,7 +64,7 @@ const MENUS: { to: string; label: string; icon: IconType; title: string; stage: 
   { to: 'rooms', label: '특별실', icon: IconDoor, title: '특별실', stage: '' },
   { to: 'floors', label: '교실위치', icon: IconMapPin, title: '교실 위치', stage: '' },
   { to: 'visitors', label: '방문자', icon: IconVisitor, title: '방문자', stage: '' },
-  { to: 'schedule', label: '학사일정', icon: IconSchedule, title: '학사일정', stage: '3·4단계' },
+  { to: 'schedule', label: '학사일정', icon: IconSchedule, title: '학사일정', stage: '' },
 ];
 
 export function AppShell() {
@@ -83,8 +84,9 @@ export function AppShell() {
           <Route path="rooms" element={<RoomsPage />} />
           <Route path="visitors" element={<VisitorsPage />} />
           <Route path="timetable" element={<TimetablePage />} />
+          <Route path="schedule" element={<SchedulePage />} />
           <Route path="floors" element={<FloorsPage />} />
-          {MENUS.filter((m) => !['weekly', 'calendar', 'home', 'rooms', 'visitors', 'timetable', 'floors'].includes(m.to)).map((m) => (
+          {MENUS.filter((m) => !['weekly', 'calendar', 'home', 'rooms', 'visitors', 'timetable', 'floors', 'schedule'].includes(m.to)).map((m) => (
             <Route key={m.to} path={m.to} element={<Soon title={m.title} stage={m.stage} />} />
           ))}
           <Route path="manage" element={access.kind === 'admin' ? <ManagePage /> : <Navigate to="../home" replace />} />

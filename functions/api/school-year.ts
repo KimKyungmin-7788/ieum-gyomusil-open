@@ -1,4 +1,4 @@
-// NEIS 학사일정 한 학년도(3월~다음 해 2월)를 과정 하나만 골라 가져온다. 내교실의 '학사일정 가져오기'가 쓴다.
+// NEIS 학사일정 한 학년도(3월~다음 해 2월)를 과정 하나만 골라 가져온다. 내교실의 '학사일정 가져오기'와 온라인교무실의 학사일정이 쓴다.
 import { json, type Env } from '../../server/env';
 
 type Row = { AA_YMD: string; EVENT_NM: string; SBTR_DD_SC_NM?: string };

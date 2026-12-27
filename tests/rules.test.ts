@@ -884,3 +884,42 @@ describe('내교실', () => {
     await assertFails(setDoc(doc(me, 'users/me/students/s1'), save(1)));
   });
 });
+
+describe('학사일정', () => {
+  const plan = (extra: object = {}) => ({ items: [{ id: 'a', name: '체육대회', from: '2026-05-14', to: '2026-05-14', c: [], h: false }], kept: [], updatedAt: serverTimestamp(), ...extra });
+  const at = (db: Firestore, year = '2026', school = A) => doc(db, `schools/${school}/schedules/${year}`);
+  async function setup() {
+    await seedSchool(A, CODE_A, 'owner@a.kr', ['sub@a.kr']);
+    await seedSchool(B, CODE_B, 'owner@b.kr');
+    await enter(anon('d1'), A, 'd1', CODE_A);
+    await enter(anon('db'), B, 'db', CODE_B);
+  }
+
+  it('대표교사와 부관리자만 고치고, 입장한 교직원은 보기만 한다', async () => {
+    await setup();
+    await assertSucceeds(setDoc(at(google('oa', 'owner@a.kr')), plan()));
+    await assertSucceeds(setDoc(at(google('sa', 'sub@a.kr')), plan()));
+    await assertSucceeds(getDoc(at(anon('d1'))));
+    await assertFails(setDoc(at(anon('d1')), plan()));
+    await assertFails(setDoc(at(google('x', 'x@a.kr')), plan()));
+    await assertFails(deleteDoc(at(google('oa', 'owner@a.kr'))));
+  });
+
+  it('다른 학교 것은 보지도 고치지도 못한다', async () => {
+    await setup();
+    await assertSucceeds(setDoc(at(google('oa', 'owner@a.kr')), plan()));
+    await assertFails(getDoc(at(anon('db'))));
+    await assertFails(getDoc(at(google('ob', 'owner@b.kr'))));
+    await assertFails(setDoc(at(google('ob', 'owner@b.kr')), plan()));
+  });
+
+  it('학년도가 아닌 이름, 모르는 칸(고친 사람 이름 등), 너무 많은 일정은 막는다', async () => {
+    await setup();
+    const me = google('oa', 'owner@a.kr');
+    await assertFails(setDoc(at(me, 'next'), plan()));
+    await assertFails(setDoc(at(me), plan({ updatedBy: '누군가' })));
+    await assertFails(setDoc(at(me), plan({ items: 'x' })));
+    await assertFails(setDoc(at(me), plan({ items: Array.from({ length: 401 }, (_, i) => ({ id: `${i}` })) })));
+    await assertFails(setDoc(at(me), { items: [], kept: [] }));
+  });
+});
