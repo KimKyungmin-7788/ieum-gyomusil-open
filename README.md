@@ -20,7 +20,7 @@
 
 ## 설치
 
-1. [설치 도구 내려받기](https://github.com/KimKyungmin-7788/ieum-gyomusil-open/releases/latest/download/ieum-installer.zip)를 누릅니다.
+1. [대표교사 페이지](https://ieum-gyomusil.pages.dev/lead)에서 개설 코드를 넣고 `설치 도구 내려받기`를 누릅니다. 코드가 없으면 그 페이지의 `도입 문의`로 받습니다.
 2. 내려받은 파일을 오른쪽 단추로 누르고 `압축 풀기`를 고릅니다.
 3. 압축을 푼 폴더에서 `start.cmd`를 두 번 누릅니다. 처음에는 필요한 도구를 내려받느라 5분 넘게 걸릴 수 있습니다.
 4. 인터넷 창에 설치 화면이 뜹니다. 함께 열린 검은 창은 닫지 말고 그대로 둡니다.
@@ -109,7 +109,7 @@ PC를 바꿨으면 설치 도구를 새로 내려받고, `학교 불러오기`�
 
 ## 문의
 
-[문의 게시판](https://github.com/KimKyungmin-7788/ieum-gyomusil-open/issues)에 남겨 주세요. 학교별 설치 지원은 하지 않습니다. 누구나 볼 수 있는 곳이므로 학교 코드, 이메일, 인증키, 교직원과 학생 이름은 지우고 올려 주세요.
+[문의 게시판](https://github.com/KimKyungmin-7788/ieum-gyomusil-open/issues)에 남겨 주세요. 도입 문의는 [소개 페이지](https://ieum-intro.pages.dev)에서 메일로 받습니다. 게시판은 누구나 볼 수 있는 곳이므로 학교 코드, 이메일, 인증키, 교직원과 학생 이름은 지우고 올려 주세요.
 
 ## 사용 허락
 
