@@ -5,10 +5,11 @@ interface P { ix: Index; plan: Plan; update: (f: (p: Plan) => Plan) => void }
 
 export function StepSubject({ ix, plan, update }: P) {
   const set = (patch: Partial<Plan>) => update((p) => ({ ...p, ...patch }));
-  const bandsOf = (school: School | null) => [...new Set(ix.standards.filter((s) => s.school === school).map((s) => s.gradeBand))].sort();
+  const rows = ix.catalog ?? ix.standards.map((s) => ({ ...s, count: 1 }));
+  const bandsOf = (school: School | null) => [...new Set(rows.filter((s) => s.school === school).map((s) => s.gradeBand))].sort();
   const bands = bandsOf(plan.school);
   const counts = new Map<string, number>();
-  for (const s of ix.standards) if (s.school === plan.school && s.gradeBand === plan.gradeBand) counts.set(s.subject, (counts.get(s.subject) ?? 0) + 1);
+  for (const s of rows) if (s.school === plan.school && s.gradeBand === plan.gradeBand) counts.set(s.subject, (counts.get(s.subject) ?? 0) + s.count);
   const subjects = [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0], 'ko'));
 
   /** 교과가 바뀌면 양식을 새로 편다 */

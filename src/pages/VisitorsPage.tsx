@@ -17,7 +17,6 @@ export function VisitorsPage() {
   const schoolId = access.kind === 'admin' || access.kind === 'device' ? access.schoolId : '';
   const isAdmin = access.kind === 'admin';
   const isOwner = isAdmin && access.role === 'owner';
-  const adminName = isAdmin ? (access.user.displayName ?? '') : '';
   const visitors = useVisitors(schoolId);
   const depts = useDeptNames(schoolId);
   const today = ymd(new Date());
@@ -93,7 +92,7 @@ export function VisitorsPage() {
       )}
 
       {visitors && visitors.length > 0 && tab === 'gate' && (
-        <VisitorsGate schoolId={schoolId} visitors={visitors} adminName={adminName} onOpen={setForm} />
+        <VisitorsGate schoolId={schoolId} visitors={visitors} onOpen={setForm} />
       )}
 
       {visitors && visitors.length > 0 && tab === 'stats' && <VisitorsStats visitors={visitors} schoolId={schoolId} onOpen={setForm} />}
@@ -173,7 +172,6 @@ export function VisitorsPage() {
           visitor={form === 'new' ? undefined : form}
           depts={deptOptions}
           isAdmin={isAdmin}
-          adminName={adminName}
           onClose={() => setForm(null)}
         />
       )}

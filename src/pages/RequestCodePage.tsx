@@ -5,6 +5,7 @@ import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { Brand } from '../components/Brand';
 import { SchoolPicker } from '../components/SchoolPicker';
+import { hideName, privateIn } from '../lib/privacy';
 import { school as config } from '../lib/school';
 import type { DirectoryEntry } from '../lib/types';
 
@@ -23,6 +24,8 @@ export function RequestCodePage() {
     if (!school) next.school = '목록에서 학교를 골라 주세요.';
     if (!name.trim()) next.name = '이름을 적어 주세요.';
     if (!intro.trim()) next.intro = '대표 선생님이 알아볼 수 있게 자기소개를 적어 주세요.';
+    const why = privateIn(name, dept, intro);
+    if (why) next.intro = why;
     setErrors(next);
     if (Object.keys(next).length > 0 || !school) return;
 
@@ -30,7 +33,7 @@ export function RequestCodePage() {
     try {
       if (!auth.currentUser) await signInAnonymously(auth);
       const ref = await addDoc(collection(db, `schools/${school.id}/codeRequests`), {
-        name: name.trim(),
+        name: hideName(name),
         dept: dept.trim(),
         intro: intro.trim(),
         createdAt: serverTimestamp(),
@@ -77,7 +80,7 @@ export function RequestCodePage() {
           <div className="field">
             <label htmlFor="rq-name">이름</label>
             <input id="rq-name" className="input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} aria-invalid={errors.name ? 'true' : undefined} />
-            {errors.name && <span className="error">{errors.name}</span>}
+            {errors.name ? <span className="error">{errors.name}</span> : <span className="hint">이름 끝 글자는 가려서 보냅니다. 부서와 맡은 일을 함께 적어 주세요.</span>}
           </div>
           <div className="field">
             <label htmlFor="rq-dept">부서</label>

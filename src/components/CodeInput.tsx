@@ -1,10 +1,10 @@
 import { Fragment, useRef, type ClipboardEvent, type KeyboardEvent } from 'react';
 import { CODE_LENGTH, normalizeCodeText } from '../lib/code';
 
-type Props = { value: string; onChange: (v: string) => void; invalid?: boolean; describedBy?: string };
+type Props = { value: string; onChange: (v: string) => void; invalid?: boolean; describedBy?: string; label?: string };
 
 // 한 칸씩 나뉜 6자리 숫자 코드 입력칸(000-000). 붙여넣기를 하면 칸이 한 번에 채워진다.
-export function CodeInput({ value, onChange, invalid, describedBy }: Props) {
+export function CodeInput({ value, onChange, invalid, describedBy, label = '학교 코드' }: Props) {
   const refs = useRef<(HTMLInputElement | null)[]>([]);
   const chars = Array.from({ length: CODE_LENGTH }, (_, i) => value[i] ?? '');
 
@@ -51,7 +51,7 @@ export function CodeInput({ value, onChange, invalid, describedBy }: Props) {
   }
 
   return (
-    <div className="code-boxes" data-invalid={invalid ? 'true' : undefined} role="group" aria-label="학교 코드 6자리">
+    <div className="code-boxes" data-invalid={invalid ? 'true' : undefined} role="group" aria-label={`${label} 6자리`}>
       {chars.map((ch, i) => (
         <Fragment key={i}>
         {i === 3 && <span className="code-dash" aria-hidden="true">-</span>}
@@ -69,6 +69,12 @@ export function CodeInput({ value, onChange, invalid, describedBy }: Props) {
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}
           onChange={(e) => (e.target.value === '' ? setAt(i, '') : handleInput(i, e.target.value.replace(ch, '') || e.target.value))}
+          onBeforeInput={(e) => {
+            // 이미 있는 숫자와 같은 숫자를 치면 값이 그대로라 onChange가 오지 않는다. 다음 칸으로만 넘긴다.
+            if (!ch || (e as unknown as { data: string }).data !== ch) return;
+            e.preventDefault();
+            refs.current[Math.min(i + 1, CODE_LENGTH - 1)]?.focus();
+          }}
           onKeyDown={(e) => handleKey(i, e)}
           onPaste={(e) => handlePaste(i, e)}
           onFocus={(e) => e.target.select()}

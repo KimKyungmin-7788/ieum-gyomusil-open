@@ -33,7 +33,7 @@ for (const [path, p] of Object.entries(JSON.parse(readFileSync('package-lock.jso
 writeFileSync(`${temp}/web/licenses.txt`, [...texts].map(([text, names]) => `${names.join('\n')}\n\n${text}`).join(`\n\n${'-'.repeat(60)}\n\n`));
 
 const compatibilityDate = readFileSync('wrangler.toml', 'utf8').match(/compatibility_date = "(.+?)"/)[1];
-writeFileSync(`${temp}/release.json`, JSON.stringify({ format: 1, version, history, compatibilityDate, files: hashes(temp) }, null, 1));
+writeFileSync(`${temp}/release.json`, JSON.stringify({ format: 2, version, history, compatibilityDate, files: hashes(temp) }, null, 1));
 renameSync(temp, dir);
 readRelease(dir);
 // 깃허브 릴리스에 올릴 두 파일: 배포 묶음과 설치 도구

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, query, serverTimestamp, where, writeBatch } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { Brand } from '../components/Brand';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { GoogleButton } from '../components/GoogleButton';
@@ -9,7 +9,10 @@ import { useToast } from '../components/Toast';
 import { generateCode } from '../lib/code';
 import { formatDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
+import { school as config } from '../lib/school';
 import type { Roles, School } from '../lib/types';
+import { OpenCodes } from './OpenCodes';
+import { SchoolStatus } from './SchoolStatus';
 
 type Row = { id: string; school: School; roles: Roles };
 
@@ -90,7 +93,7 @@ export function OperatorPage() {
           ) : (
             <>
               <h2 className="card-title">운영자 로그인</h2>
-              <GoogleButton />
+              <GoogleButton auth={auth} />
             </>
           )}
           <Link className="btn-text" to="/enter" style={{ alignSelf: 'center' }}>
@@ -155,25 +158,33 @@ export function OperatorPage() {
         )}
       </section>
 
-      <section className="card center-card wide stack">
-        <h2 className="card-title">운영 중인 학교</h2>
-        {approved.length === 0 ? (
-          <p className="empty">아직 승인한 학교가 없습니다.</p>
-        ) : (
-          <ul className="list">
-            {approved.map((r) => (
-              <li key={r.id}>
-                <div>
-                  <div className="title">{r.school.name}</div>
-                  <div className="muted">
-                    {r.school.officeName} · 대표 {r.roles.ownerName} ({r.roles.ownerEmail})
+      {/* 이 프로그램을 나눠 주는 우리 사이트에만 있다 */}
+      {config.serverJobs ? (
+        <>
+          <SchoolStatus ours={approved} />
+          <OpenCodes />
+        </>
+      ) : (
+        <section className="card center-card wide stack">
+          <h2 className="card-title">운영 중인 학교</h2>
+          {approved.length === 0 ? (
+            <p className="empty">아직 승인한 학교가 없습니다.</p>
+          ) : (
+            <ul className="list">
+              {approved.map((r) => (
+                <li key={r.id}>
+                  <div>
+                    <div className="title">{r.school.name}</div>
+                    <div className="muted">
+                      {r.school.officeName} · 대표 {r.roles.ownerName} ({r.roles.ownerEmail})
+                    </div>
                   </div>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
 
       {target && (
         <ConfirmDialog

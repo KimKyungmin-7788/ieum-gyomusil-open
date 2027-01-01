@@ -79,7 +79,6 @@ export function RoomsPage() {
           fixed={fixed[opened.id]}
           isAdmin={access.kind === 'admin'}
           isOwner={isOwner}
-          adminName={adminName}
           onEdit={() => setForm(opened)}
           onClose={() => setOpenId(null)}
         />

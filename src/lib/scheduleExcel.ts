@@ -1,5 +1,6 @@
 // 학사일정 엑셀: 양식 내려받기와 올린 파일 읽기. 칸은 시작일, 끝나는 날, 행사 이름, 과정. 엑셀 부품은 누를 때만 불러온다.
 import { byDate, courseList, isHoliday, yearEnd, yearStart, type Draft, type ScheduleItem } from './schedule';
+import { privateIn } from './privacy';
 import { COURSES, courseLabel, type CourseId } from './timetable';
 
 const HEAD = ['시작일', '끝나는 날', '행사 이름', '과정'];
@@ -36,6 +37,7 @@ export function readRows(rows: unknown[][], year: number): { items: Draft[]; pro
     const to = text(r[1]) ? readDate(r[1], year) : from;
     const c = readCourses(r[3]);
     if (!name) problems.push(`${line}: 행사 이름이 비어 있어 건너뜀`);
+    else if (privateIn(name)) problems.push(`${line}: ${privateIn(name)}`);
     else if (!from || !to) problems.push(`${line}: ${name}의 날짜를 읽지 못해 건너뜀`);
     else if (to < from) problems.push(`${line}: ${name}의 끝나는 날이 시작일보다 빨라 건너뜀`);
     else if (from < yearStart(year) || to > yearEnd(year)) problems.push(`${line}: ${name}의 날짜가 ${year}학년도가 아니어서 건너뜀`);

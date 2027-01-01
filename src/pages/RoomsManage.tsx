@@ -1,3 +1,5 @@
+import { PrivacyError } from '../components/PrivacyError';
+import { hideName, privateIn } from '../lib/privacy';
 import { useEffect, useState, type FormEvent } from 'react';
 import { collection, doc, onSnapshot, orderBy, query, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -123,7 +125,7 @@ export function RoomsSection({ schoolId, isOwner }: { schoolId: string; isOwner:
     );
   }, [schoolId, isOwner]);
 
-  const draftOk = draft && draft.name.trim() && /^[0-9]{4}$/.test(draft.pin);
+  const draftOk = draft && draft.name.trim() && !privateIn(draft.name, draft.managerName) && /^[0-9]{4}$/.test(draft.pin);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -133,7 +135,7 @@ export function RoomsSection({ schoolId, isOwner }: { schoolId: string; isOwner:
       const id = draft.id ?? doc(collection(db, `schools/${schoolId}/rooms`)).id;
       const order = draft.id ? (rooms.find((r) => r.id === id)?.order ?? 0) : Math.max(-1, ...rooms.map((r) => r.order)) + 1;
       const b = writeBatch(db);
-      b.set(doc(db, `schools/${schoolId}/rooms/${id}`), { name: draft.name.trim(), managerName: draft.managerName.trim(), order });
+      b.set(doc(db, `schools/${schoolId}/rooms/${id}`), { name: draft.name.trim(), managerName: hideName(draft.managerName), order });
       b.set(doc(db, `schools/${schoolId}/roomPins/${id}`), { pin: draft.pin });
       await b.commit();
       toast(draft.id ? '특별실을 고쳤습니다.' : '특별실을 더했습니다.');
@@ -217,10 +219,13 @@ export function RoomsSection({ schoolId, isOwner }: { schoolId: string; isOwner:
             <div className="field">
               <label htmlFor="room-name">특별실 이름</label>
               <input id="room-name" className="input" maxLength={30} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} placeholder="예: 음악실" autoFocus />
+              <PrivacyError text={draft.name} />
             </div>
             <div className="field">
-              <label htmlFor="room-manager">담당자 실명</label>
+              <label htmlFor="room-manager">담당자</label>
               <input id="room-manager" className="input" maxLength={20} value={draft.managerName} onChange={(e) => setDraft({ ...draft, managerName: e.target.value })} placeholder="예: 김민" />
+              <PrivacyError text={draft.managerName} />
+              <span className="hint">이름 끝 글자는 가려서 저장합니다.</span>
             </div>
             <div className="field">
               <label htmlFor="room-pin">담당자 PIN (숫자 4자리)</label>

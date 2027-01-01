@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { collection, deleteDoc, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, where, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../firebase';
 import { cutoffDate } from '../../server/cutoff';
+import { carTail, hideMiddle, hideName, looksLikeName, privateIn, ROOM_ONLY } from './privacy';
 import type { Checkin, Visitor, VisitSlot } from './types';
 
 // 방문자 관리 (docs/VISITORS-PLAN.md)
@@ -17,7 +18,7 @@ export function useVisitors(schoolId: string) {
     if (!schoolId) return;
     return onSnapshot(
       query(collection(db, `schools/${schoolId}/visitors`), orderBy('createdAt', 'desc')),
-      (snap) => setList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Visitor, 'id'>) }))),
+      (snap) => setList(snap.docs.map((d) => hideVisitor({ id: d.id, ...(d.data() as Omit<Visitor, 'id'>) }))),
       () => setList([]),
     );
   }, [schoolId]);
@@ -52,14 +53,24 @@ export function checkVisitor(v: VisitorInput): string {
     if (v.slots.some((s) => s.day < 1 || s.day > 5 || (s.time && !TIME_RE.test(s.time)))) return '요일별 시간을 확인해 주세요.';
   }
   if (v.time && !TIME_RE.test(v.time)) return '방문 시간을 확인해 주세요.';
-  if (!v.author.trim()) return '등록하는 분의 실명을 적어 주세요.';
-  return '';
+  if (v.car?.trim() && !carTail(v.car)) return '차량번호는 뒤 4자리를 적어 주세요.';
+  if (!v.author.trim()) return '등록하는 분의 교실명을 적어 주세요.';
+  if (looksLikeName(v.author)) return ROOM_ONLY;
+  return privateIn(v.name, v.org ?? '', v.purpose, v.dept ?? '', v.staff ?? '', v.spec ?? '', v.hours ?? '', v.note ?? '', v.author);
 }
+
+/** 이름 가운데와 담당자 끝 글자를 가리고, 차량번호는 뒤 4자리만 남긴다 */
+export const hideVisitor = <T extends Partial<VisitorInput>>(v: T): T => ({
+  ...v,
+  ...(v.name && { name: hideMiddle(v.name) }),
+  ...(v.staff && { staff: hideName(v.staff) }),
+  ...(v.car && { car: carTail(v.car) }),
+});
 
 // 빈 칸은 저장하지 않는다(규칙의 글자 수 검사와 문서 크기를 줄인다).
 function clean(v: VisitorInput) {
   const out: Record<string, unknown> = {};
-  for (const [k, val] of Object.entries(v)) {
+  for (const [k, val] of Object.entries(hideVisitor(v))) {
     if (typeof val === 'string') {
       if (val.trim()) out[k] = val.trim();
     } else out[k] = val;

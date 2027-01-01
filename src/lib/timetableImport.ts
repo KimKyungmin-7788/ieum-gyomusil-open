@@ -1,5 +1,6 @@
 // 통일 양식 시간표 엑셀을 읽는다. 엑셀 부품은 파일을 고를 때만 불러온다. docs/TIMETABLE-PLAN.md 3장
 // 시트 이름: 초 / 중 / 고 / 전공과. 시트 안: '학급 | 1-1 | 담임 | 이름' 줄, 요일 줄, 교시 줄들. 칸 첫 줄 과목, 둘째 줄 교사.
+import { hideTeachers, privateIn } from './privacy';
 import { COURSES, DAYS, cellKey, type CourseId, type TtCell, type TtClass } from './timetable';
 
 export type ParsedCourse = { course: CourseId; classes: TtClass[]; problems: string[]; lessons: number };
@@ -122,9 +123,13 @@ export async function readTimetableFile(file: File): Promise<ParsedCourse[]> {
     const course = sheetCourse(s.sheet);
     if (!course || out.some((x) => x.course === course)) continue;
     const parsed = parseSheet(course, s.data);
-    if (parsed.classes.length > 0) out.push(parsed);
+    // 채우지 않은 양식 시트(수업도 담임도 없음)는 없는 과정으로 본다. 넣으면 있던 시간표가 빈 표로 바뀐다.
+    if (parsed.lessons > 0 || parsed.classes.some((c) => c.homeroom)) out.push(parsed);
   }
   if (out.length === 0)
     throw new Error("시간표를 찾지 못했습니다. 시트 이름이 '초', '중', '고', '전공과'이고 '학급' 줄이 있는 통일 양식인지 확인해 주세요. 양식은 '양식 내려받기'로 받을 수 있습니다.");
-  return out;
+  // 교사 이름은 여기서 가린다. 과정이 달라도 같은 사람은 같은 이름이 되도록 파일 전체를 한꺼번에 본다.
+  const { groups, twins } = hideTeachers(out.map((p) => p.classes));
+  for (const c of groups.flat()) for (const x of Object.values(c.cells)) if (privateIn(x.s)) throw new Error(`${c.name}: ${privateIn(x.s)}`);
+  return out.map((p, i) => ({ ...p, classes: groups[i], problems: i === 0 && twins.length ? [`가린 이름이 같은 선생님은 번호로 나눔: ${twins.join(', ')}`, ...p.problems] : p.problems }));
 }

@@ -102,7 +102,7 @@ export function RecordsPage({ setup, board, log, go }: { setup: Setup; board: Bo
                 return (
                   <article key={rec.id} className="slog">
                     <div className="sec-head"><h3>{head}</h3><div className="ls-btns"><button className="mc-btn tiny" onClick={() => setEdit(rec.id)}>고치기</button><button className="mc-btn tiny danger" onClick={() => { if (confirm(`${rec.people.length > 1 ? `${names(rec).join(', ')} 학생이 함께 있는 기록이에요. ` : ''}이 기록${rec.files.length ? `과 첨부 ${rec.files.length}개` : ''}를 지울까요? 되돌릴 수 없어요.`)) log.remove([rec.id]).catch((e) => setMsg(e.message)); }}>지우기</button></div></div>
-                    {(rec.mark || rec.people.length > 1) && <p className="slog-tag">{markName(rec, log.prefs.marks)}{rec.people.length > 1 && `함께: ${names(rec).join(', ')}`}</p>}
+                    {(rec.mark || rec.people.length > 1) && <p className="slog-tag">{[markName(rec, log.prefs.marks), rec.people.length > 1 && `함께: ${names(rec).join(', ')}`].filter(Boolean).join(' · ')}</p>}
                     {rec.text && <p className="slog-text">{rec.text}</p>}
                     <Files files={rec.files} people={names(rec)} />
                   </article>

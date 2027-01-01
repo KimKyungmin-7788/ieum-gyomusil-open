@@ -95,7 +95,6 @@ export function RoomsTodayCard() {
           fixed={fixed[opened.id]}
           isAdmin={access.kind === 'admin'}
           isOwner={isOwner}
-          adminName={adminName}
           onEdit={() => setEditing(opened)}
           onClose={() => setOpenId(null)}
         />

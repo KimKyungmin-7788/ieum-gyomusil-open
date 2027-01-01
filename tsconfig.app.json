@@ -5,6 +5,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "jsx": "react-jsx",
+    "resolveJsonModule": true,
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
@@ -12,5 +13,6 @@
     "types": ["vite/client"],
     "tsBuildInfoFile": "./node_modules/.tmp/app.tsbuildinfo"
   },
-  "include": ["src", "plan-site"]
+  "include": ["src", "plan-site", "demo-site"],
+  "exclude": ["plan-site/functions"]
 }

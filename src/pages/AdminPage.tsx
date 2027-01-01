@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { doc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { db } from '../firebase';
+import { auth, db } from '../firebase';
 import { Brand } from '../components/Brand';
 import { GoogleButton } from '../components/GoogleButton';
 import { IconSearch } from '../components/Icons';
@@ -17,7 +17,7 @@ export function AdminPage() {
   if (access.kind === 'loading') return null;
   if (access.kind === 'admin') return <Navigate to="/app" replace />;
 
-  const user = access.kind === 'none' || access.kind === 'applicant' ? access.user : null;
+  const user = access.user;
   const googleUser = user && !user.isAnonymous ? user : null;
   const isOperator = access.kind === 'none' || access.kind === 'applicant' ? access.isOperator : false;
 
@@ -30,7 +30,7 @@ export function AdminPage() {
             <h2 className="card-title">대표교사 로그인</h2>
             <p className="card-sub">학교를 관리하려면 구글 계정으로 로그인해 주세요.</p>
           </div>
-          <GoogleButton />
+          <GoogleButton auth={auth} />
           <Link className="btn-text" to="/enter" style={{ alignSelf: 'center' }}>
             교직원 입장 화면으로 가기
           </Link>
@@ -64,11 +64,11 @@ export function AdminPage() {
         </div>
       )}
 
-      {googleUser && access.kind === 'none' && !isOperator && (
+      {googleUser && access.kind !== 'applicant' && !isOperator && (
         <div className="card center-card stack">
           <h2 className="card-title">등록되지 않은 계정</h2>
           <p className="card-sub">
-            {googleUser.email} 계정은 대표교사나 부관리자로 등록되어 있지 않습니다. 교직원은 학교 코드로 입장해 주세요.
+            {googleUser.email} 계정은 대표교사나 부관리자로 등록되어 있지 않습니다. 교직원은 입장 화면에서 들어가 주세요.
           </p>
           <div className="row">
             <Link className="btn btn-primary" to="/enter" style={{ textDecoration: 'none' }}>

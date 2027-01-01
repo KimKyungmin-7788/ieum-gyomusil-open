@@ -642,9 +642,10 @@ tr:nth-child(n+3) .c-lv .cell-text{background:#f4f2f7;color:#4a4658}
 .lock-logo{color:var(--accent)}
 
 /* 내교실 로그인 */
-.tab-panel.myclass-login{display:grid;place-items:center;padding:48px 16px}
-.myclass-login .card{display:grid;gap:14px;width:min(380px,100%)}
-.myclass-login .card-title,.myclass-login .card-sub{margin:0}
+.tab-panel.myclass-login,.door{display:grid;place-items:center;padding:48px 16px}
+.myclass-login .card,.door .card{display:grid;gap:14px;width:min(380px,100%)}
+.myclass-login .card-title,.myclass-login .card-sub,.door .card-title,.door .card-sub{margin:0}
+.door-terms{margin:0;font-size:13px;color:var(--sub)}
 .myclass-keep{display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer}
 /* 왼쪽 메뉴가 없는 화면(로그인, 잠금)에서는 PC에서도 계정 버튼을 위에 둔다 */
 .shell-bare .account-top{display:block;margin-left:auto}

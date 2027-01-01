@@ -4,7 +4,9 @@ import { db, auth } from '../firebase';
 import { IconChevronRight, IconClose } from './Icons';
 import { useToast } from './Toast';
 import type { WeeklyItem } from '../lib/types';
-import { saveAuthor, savedAuthor } from '../lib/author';
+import { savedRoom, saveRoom } from '../lib/author';
+import { hideAuthor, looksLikeName, privateIn, ROOM_ONLY } from '../lib/privacy';
+import { PrivacyError } from './PrivacyError';
 
 const DEPT_KEY = 'ieum.lastDept';
 
@@ -26,7 +28,7 @@ export function EventDialog({ schoolId, date: initialDate, event, depts, onClose
   const [date, setDate] = useState(event?.date ?? initialDate);
   const [content, setContent] = useState(event?.content ?? '');
   const [dept, setDept] = useState(event?.dept ?? localStorage.getItem(DEPT_KEY) ?? '');
-  const [author, setAuthor] = useState(event?.author ?? savedAuthor());
+  const [author, setAuthor] = useState(event ? hideAuthor(event.author) : savedRoom());
   const [note, setNote] = useState(event?.note ?? '');
   const [deptOpen, setDeptOpen] = useState(false);
   const [deptTyped, setDeptTyped] = useState(false); // 직접 치는 중이면 목록을 걸러 보여 준다
@@ -35,8 +37,9 @@ export function EventDialog({ schoolId, date: initialDate, event, depts, onClose
 
   const deptQuery = dept.trim();
   const deptOptions = deptTyped ? depts.filter((d) => d !== deptQuery && d.includes(deptQuery)) : depts;
-  const ready = date && content.trim() && deptQuery && author.trim();
-  const rememberedAuthor = !event && !!savedAuthor();
+  const authorError = looksLikeName(author) ? ROOM_ONLY : privateIn(author);
+  const ready = date && content.trim() && deptQuery && author.trim() && !authorError && !privateIn(content, note, deptQuery);
+  const rememberedAuthor = !event && !!savedRoom();
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -65,7 +68,7 @@ export function EventDialog({ schoolId, date: initialDate, event, depts, onClose
         );
       }
       localStorage.setItem(DEPT_KEY, deptQuery);
-      saveAuthor(data.author);
+      if (!event) saveRoom(data.author);
       toast(event ? `${name}를 고쳤습니다.` : `${name}를 저장했습니다.`);
       onClose();
     } catch {
@@ -164,6 +167,7 @@ export function EventDialog({ schoolId, date: initialDate, event, depts, onClose
                 </div>
               )}
             </div>
+            <PrivacyError text={dept} />
           </div>
           <div className="field">
             <label htmlFor="ev-date">날짜</label>
@@ -181,32 +185,38 @@ export function EventDialog({ schoolId, date: initialDate, event, depts, onClose
               required
               autoFocus={!event}
             />
+            <PrivacyError text={content} />
             <span className="hint">
-              시간과 장소, 대상은 괄호 안에 함께 적어 주세요.{weekly && ' 여기서 넣은 일은 월중행사 달력에는 나오지 않습니다.'}
+              시간과 장소, 대상은 괄호 안에 함께 적어 주세요. 학생 이름과 연락처는 적지 않습니다.{weekly && ' 여기서 넣은 일은 월중행사 달력에는 나오지 않습니다.'}
             </span>
           </div>
           {weekly && (
             <div className="field">
               <label htmlFor="ev-note">비고 (선택)</label>
               <input id="ev-note" className="input" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+              <PrivacyError text={note} />
             </div>
           )}
           <div className="field">
-            <label htmlFor="ev-author">작성자 (실명)</label>
+            <label htmlFor="ev-author">작성자 (교실명)</label>
             <input
               id="ev-author"
               className="input"
               value={author}
               maxLength={20}
               onChange={(e) => setAuthor(e.target.value)}
-              placeholder="실명을 입력해 주세요"
+              placeholder="예: 중학 2-1, 3층 교무실"
               required
             />
-            <span className="hint">
-              {rememberedAuthor
-                ? '이 기기에 기억된 이름입니다. 다른 분이면 고쳐 주세요.'
-                : '처음 한 번만 쓰면 이 기기에서는 다음부터 자동으로 채워집니다.'}
-            </span>
+            {authorError ? (
+              <span className="error" role="alert">
+                {authorError}
+              </span>
+            ) : (
+              <span className="hint">
+                {rememberedAuthor ? '이 기기에 기억된 교실명입니다. 다른 교실이면 고쳐 주세요.' : '이름 대신 교실명을 적습니다. 다음부터 자동으로 채워집니다.'}
+              </span>
+            )}
           </div>
         </div>
         <div className="event-dialog-foot">
@@ -269,7 +279,7 @@ export function EventDetail({
         </p>
         <p style={{ fontSize: 17, whiteSpace: 'pre-wrap' }}>{event.content}</p>
         {event.note && <p className="muted">비고 {event.note}</p>}
-        {event.author && <p className="muted">작성자 {event.author}</p>}
+        {event.author && <p className="muted">작성자 {hideAuthor(event.author)}</p>}
         <p className="muted">이 {weekly ? '주간업무' : '행사'}는 올린 기기와 관리자만 고칠 수 있습니다.</p>
       </div>
     </div>

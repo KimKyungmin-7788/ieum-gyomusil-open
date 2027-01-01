@@ -9,7 +9,7 @@ const Icon = ({ size = 22, children }: P) => (
 );
 
 export const LogoMark = (p: P) => (
-  <Icon {...p}><circle cx="6" cy="8" r="3" /><path d="M9 8c6 0 0 8 6 8" /><circle cx="18" cy="16" r="3" /></Icon>
+  <Icon {...p}><g strokeWidth={2.1}><circle cx="17.8" cy="5" r="3.3" /><path d="M14.5 5H10a3.5 3.5 0 0 0 0 7h4a3.5 3.5 0 0 1 0 7H9.5" /><circle cx="6.2" cy="19" r="3.3" /></g></Icon>
 );
 export const IconHome = (p: P) => (
   <Icon {...p}><path d="M4 10.5 12 4l8 6.5V19a2 2 0 0 1-2 2h-3.5v-6h-5v6H6a2 2 0 0 1-2-2v-8.5Z" /></Icon>

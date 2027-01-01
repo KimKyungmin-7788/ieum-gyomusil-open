@@ -9,7 +9,7 @@ import containerXml from './hwpx/container.xml?raw';
 import containerRdf from './hwpx/container.rdf?raw';
 import manifestXml from './hwpx/manifest.xml?raw';
 import type { Standard } from './data';
-import { rowsOf, type Look, type Part } from './paper';
+import { rowsOf, SIZES, type Look, type PaperCell, type Part } from './paper';
 import { COL_WIDTH, SEMESTERS, cellText, headRows, isBlank, planTitle, type Plan, type Semester } from './plan';
 
 // 다른 글에서 붙여 넣을 때 딸려 오는 보이지 않는 글자가 있으면 한글이 파일을 열지 못한다
@@ -21,19 +21,21 @@ const C0 = count('charProperties'), P0 = count('paraProperties'), B0 = count('bo
 /** 글자 모양: 본문 9pt, 굵은 9pt, 제목 13pt(모두 함초롬돋움) */
 const CH = { body: C0, bold: C0 + 1, title: C0 + 2 };
 /** 종이(paper.ts)의 글자 모양: 크기, 굵게, 색 */
-const LOOKS: Record<Look, [number, boolean, string]> = { body: [1000, false, '#000000'], bold: [1000, true, '#000000'], title: [1600, true, '#000000'], big: [1600, false, '#000000'], huge: [2400, true, '#000000'], trace: [2400, false, '#B8B8B8'] };
+const LOOKS = { body: [1000, false, '#000000'], bold: [1000, true, '#000000'], title: [1600, true, '#000000'], big: [1600, false, '#000000'], huge: [2400, true, '#000000'], trace: [2400, false, '#B8B8B8'],
+  ...Object.fromEntries(SIZES.flatMap((n) => [[`body${n}`, [n * 100, false, '#000000']], [`bold${n}`, [n * 100, true, '#000000']], [`red${n}`, [n * 100, true, '#C00000']]])),
+} as Record<Look, [number, boolean, string]>;
 const lookId = (l: Look) => C0 + 3 + Object.keys(LOOKS).indexOf(l);
 const CHARS = 3 + Object.keys(LOOKS).length;
 /** 문단 모양: 왼쪽, 가운데, 오른쪽 정렬 */
 const PA = { left: P0, center: P0 + 1, right: P0 + 2 };
 /** 테두리: 칸 실선, 머리 칸 실선+색 */
-const BF = { cell: B0 + 1, head: B0 + 2, bare: B0 + 3 };
+const BF = { cell: B0 + 1, head: B0 + 2, bare: B0 + 3, shade: B0 + 4, LR: B0 + 5, LRT: B0 + 6, LRB: B0 + 7 };
 
 const charPr = (id: number, height: number, bold: boolean, color = '#000000') => `<hh:charPr id="${id}" height="${height}" textColor="${color}" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="2"><hh:fontRef hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/><hh:ratio hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/><hh:spacing hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/><hh:relSz hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/><hh:offset hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>${bold ? '<hh:bold/>' : ''}<hh:underline type="NONE" shape="SOLID" color="#000000"/><hh:strikeout shape="NONE" color="#000000"/><hh:outline type="NONE"/><hh:shadow type="NONE" color="#C0C0C0" offsetX="10" offsetY="10"/></hh:charPr>`;
 const margin = '<hh:margin><hc:intent value="0" unit="HWPUNIT"/><hc:left value="0" unit="HWPUNIT"/><hc:right value="0" unit="HWPUNIT"/><hc:prev value="0" unit="HWPUNIT"/><hc:next value="0" unit="HWPUNIT"/></hh:margin><hh:lineSpacing type="PERCENT" value="130" unit="HWPUNIT"/>';
 const paraPr = (id: number, align: string) => `<hh:paraPr id="${id}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="0" suppressLineNumbers="0" checked="0" textDir="LTR"><hh:align horizontal="${align}" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/><hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/><hh:autoSpacing eAsianEng="0" eAsianNum="0"/><hp:switch><hp:case hp:required-namespace="http://www.hancom.co.kr/hwpml/2016/HwpUnitChar">${margin}</hp:case><hp:default>${margin}</hp:default></hp:switch><hh:border borderFillIDRef="2" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>`;
 const side = (t: string, type = 'SOLID') => `<hh:${t}Border type="${type}" width="0.12 mm" color="#000000"/>`;
-const borderFill = (id: number, fill?: string, type?: string) => `<hh:borderFill id="${id}" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>${['left', 'right', 'top', 'bottom'].map((t) => side(t, type)).join('')}<hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>${fill ? `<hc:fillBrush><hc:winBrush faceColor="${fill}" hatchColor="#999999" alpha="0"/></hc:fillBrush>` : ''}</hh:borderFill>`;
+const borderFill = (id: number, fill?: string, type?: string, sides = '') => `<hh:borderFill id="${id}" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>${['left', 'right', 'top', 'bottom'].map((t) => side(t, sides.includes(t[0].toUpperCase()) ? 'SOLID' : type)).join('')}<hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/>${fill ? `<hc:fillBrush><hc:winBrush faceColor="${fill}" hatchColor="#999999" alpha="0"/></hc:fillBrush>` : ''}</hh:borderFill>`;
 
 const header = () => headerXml
   .replace(`<hh:charProperties itemCnt="${C0}"`, `<hh:charProperties itemCnt="${C0 + CHARS}"`)
@@ -41,8 +43,9 @@ const header = () => headerXml
     + (Object.keys(LOOKS) as Look[]).map((l) => charPr(lookId(l), ...LOOKS[l])).join('') + '</hh:charProperties>')
   .replace(`<hh:paraProperties itemCnt="${P0}"`, `<hh:paraProperties itemCnt="${P0 + 3}"`)
   .replace('</hh:paraProperties>', paraPr(PA.left, 'LEFT') + paraPr(PA.center, 'CENTER') + paraPr(PA.right, 'RIGHT') + '</hh:paraProperties>')
-  .replace(`<hh:borderFills itemCnt="${B0}"`, `<hh:borderFills itemCnt="${B0 + 3}"`)
-  .replace('</hh:borderFills>', borderFill(BF.cell) + borderFill(BF.head, '#DEE5F7') + borderFill(BF.bare, undefined, 'NONE') + '</hh:borderFills>');
+  .replace(`<hh:borderFills itemCnt="${B0}"`, `<hh:borderFills itemCnt="${B0 + 7}"`)
+  .replace('</hh:borderFills>', borderFill(BF.cell) + borderFill(BF.head, '#DEE5F7') + borderFill(BF.bare, undefined, 'NONE') + borderFill(BF.shade, '#E8E8E8')
+    + (['LR', 'LRT', 'LRB'] as const).map((s) => borderFill(BF[s], undefined, 'NONE', s)).join('') + '</hh:borderFills>');
 
 // ── 본문(section0.xml) ──
 const PAGE_W = 84186, SIDE = 2835; // 가로 A4, 좌우 여백 10mm
@@ -54,11 +57,11 @@ const para = (text: string, cp: number, pp: number, pageBreak = false) =>
 const paras = (text: string, cp: number, pp: number) => (text.split('\n').map((l) => para(l, cp, pp)).join('') || para('', cp, pp));
 
 /** cp: 글자 모양, h: 높이, bare: 테두리 없음 (종이에서만 쓴다) */
-interface Cell { cp?: number; h?: number; bare?: boolean; r: number; c: number; rs: number; cs: number; text: string; head?: boolean; center?: boolean; bold?: boolean }
+interface Cell { sides?: PaperCell['sides']; shade?: boolean; cp?: number; h?: number; bare?: boolean; r: number; c: number; rs: number; cs: number; text: string; head?: boolean; center?: boolean; bold?: boolean }
 
 const tc = (x: Cell, widths: number[]) => {
   const w = widths.slice(x.c, x.c + x.cs).reduce((a, b) => a + b, 0);
-  return `<hp:tc name="" header="${x.head ? 1 : 0}" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="${x.head ? BF.head : x.bare ? BF.bare : BF.cell}"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="${x.head || x.center ? 'CENTER' : 'TOP'}" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${paras(x.text, x.cp ?? (x.head || x.bold ? CH.bold : CH.body), x.head || x.center ? PA.center : PA.left)}</hp:subList><hp:cellAddr colAddr="${x.c}" rowAddr="${x.r}"/><hp:cellSpan colSpan="${x.cs}" rowSpan="${x.rs}"/><hp:cellSz width="${w}" height="${x.h ?? ROW_H * x.rs}"/><hp:cellMargin left="283" right="283" top="141" bottom="141"/></hp:tc>`;
+  return `<hp:tc name="" header="${x.head ? 1 : 0}" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="${x.head ? BF.head : x.bare ? BF.bare : x.shade ? BF.shade : BF[x.sides ?? 'cell']}"><hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="${x.head || x.center ? 'CENTER' : 'TOP'}" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">${paras(x.text, x.cp ?? (x.head || x.bold ? CH.bold : CH.body), x.head || x.center ? PA.center : PA.left)}</hp:subList><hp:cellAddr colAddr="${x.c}" rowAddr="${x.r}"/><hp:cellSpan colSpan="${x.cs}" rowSpan="${x.rs}"/><hp:cellSz width="${w}" height="${x.h ?? ROW_H * x.rs}"/><hp:cellMargin left="283" right="283" top="141" bottom="141"/></hp:tc>`;
 };
 
 /** 표 하나. bare면 바깥 테두리도 없다 */
@@ -112,12 +115,12 @@ const table = (p: Plan, s: Semester, std: Map<string, Standard>) => {
 export const hwpxSemesters = (p: Plan) => SEMESTERS.filter((s) => s === p.semester || p.blocks[s].some((b) => !isBlank(b)));
 
 /** 틀의 첫 문단(쪽 설정)은 그대로 두고 방향과 여백만 바꾼다 */
-const opening = (wide: boolean, side: number) => {
+const opening = (wide: boolean, side: number, edge = 1417) => {
   const cut = sectionXml.indexOf('</hp:ctrl></hp:run>') + '</hp:ctrl></hp:run>'.length;
   return sectionXml.slice(0, cut)
     .replace(/landscape="NARROWLY"/, `landscape="${wide ? 'NARROWLY' : 'WIDELY'}"`)
     .replace(/<hp:margin header="\d+" footer="\d+" gutter="0" left="\d+" right="\d+" top="\d+" bottom="\d+"\/>/,
-      `<hp:margin header="1417" footer="1417" gutter="0" left="${side}" right="${side}" top="${side}" bottom="${side}"/>`);
+      `<hp:margin header="${edge}" footer="${edge}" gutter="0" left="${side}" right="${side}" top="${side}" bottom="${side}"/>`);
 };
 
 const section = (p: Plan, std: Map<string, Standard>) => {
@@ -153,16 +156,18 @@ const file = (title: string, sectionBody: string) => {
 export const planHwpx = (p: Plan, std: Map<string, Standard>) => file(planTitle(p, p.semester), section(p, std));
 
 const MM = 283.46, PAPER_SIDE = 4252, PAPER_W = 59528 - PAPER_SIDE * 2 - 300; // 세로 A4, 여백 15mm
-/** 종이(paper.ts)를 세로 A4 한글 파일로 */
-export const paperHwpx = (title: string, parts: Part[]) => {
-  let brk = false, body = `${opening(false, PAPER_SIDE)}<hp:run charPrIDRef="${CH.body}"/></hp:p>`;
+const SHEET_SIDE = 3402; // 월중행사표 여백 12mm
+/** 종이(paper.ts)를 A4 한글 파일로. sheet는 월중행사표(좁은 여백, 가로나 세로) */
+export const paperHwpx = (title: string, parts: Part[], sheet?: 'wide' | 'tall') => {
+  const width = sheet ? (sheet === 'wide' ? PAGE_W : 59528) - SHEET_SIDE * 2 - 300 : PAPER_W;
+  let brk = false, body = `${sheet ? opening(sheet === 'wide', SHEET_SIDE, 0) : opening(false, PAPER_SIDE)}<hp:run charPrIDRef="${CH.body}"/></hp:p>`;
   for (const x of parts) {
     if ('page' in x) { brk = true; continue; }
     if ('p' in x) {
       x.p.split('\n').forEach((line, i) => { body += para(line, lookId(x.look ?? 'body'), PA[x.align ?? 'left'], brk && !i); });
     } else {
       if (brk) body += para('', CH.body, PA.left, true);
-      body += tbl(rowsOf(x.cells).map((row) => row.map((c) => ({ ...c, rs: c.rs ?? 1, cs: c.cs ?? 1, cp: lookId(c.look ?? (c.head ? 'bold' : 'body')), h: Math.round((c.h || 7) * MM) }))), fitWidths(x.widths, PAPER_W), x.cells.some((c) => c.bare));
+      body += tbl(rowsOf(x.cells).map((row) => row.map((c) => ({ ...c, rs: c.rs ?? 1, cs: c.cs ?? 1, cp: lookId(c.look ?? (c.head ? 'bold' : 'body')), h: Math.round((c.h || (c.tight ? 4 : 7)) * MM) }))), fitWidths(x.widths, width), x.cells.some((c) => c.bare));
     }
     brk = false;
   }

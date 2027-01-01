@@ -13,7 +13,7 @@ type FsValue =
 
 export type FsDoc = { name: string; fields?: Record<string, FsValue> };
 
-function base(env: Env): string {
+export function base(env: Env): string {
   const path = `projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents`;
   return env.FIRESTORE_EMULATOR_HOST
     ? `http://${env.FIRESTORE_EMULATOR_HOST}/v1/${path}`
@@ -27,14 +27,14 @@ function b64url(data: ArrayBuffer | string): string {
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function serviceAccountToken(env: Env): Promise<string> {
+async function serviceAccountToken(env: Env, scope = 'https://www.googleapis.com/auth/datastore'): Promise<string> {
   const sa = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT ?? '{}') as { client_email: string; private_key: string };
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claim = b64url(
     JSON.stringify({
       iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/datastore',
+      scope,
       aud: 'https://oauth2.googleapis.com/token',
       iat: now,
       exp: now + 3600,
@@ -61,6 +61,18 @@ async function serviceAccountToken(env: Env): Promise<string> {
 async function authHeader(env: Env): Promise<Record<string, string>> {
   if (env.FIRESTORE_EMULATOR_HOST) return { Authorization: 'Bearer owner' };
   return { Authorization: `Bearer ${await serviceAccountToken(env)}` };
+}
+
+/** 계정의 2차 인증 등록을 지우고, 열려 있는 로그인도 한 시간 안에 끊기게 한다. */
+export async function clearSecondFactor(env: Env, uid: string): Promise<void> {
+  const local = env.FIRESTORE_EMULATOR_HOST;
+  const token = local ? 'owner' : await serviceAccountToken(env, 'https://www.googleapis.com/auth/identitytoolkit');
+  const res = await fetch(`${local ? 'http://127.0.0.1:9099/' : 'https://'}identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts:update`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ localId: uid, mfa: {}, validSince: String(Math.floor(Date.now() / 1000)) }),
+  });
+  if (!res.ok) throw new Error(`2차 인증 지우기 실패: ${res.status}`);
 }
 
 export async function getDoc(env: Env, path: string): Promise<FsDoc | null> {

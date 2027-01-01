@@ -26,7 +26,7 @@ export function AccountMenu({ onLeave, className = '', mine }: Props) {
   }, [open]);
 
   if (access.kind !== 'admin' && access.kind !== 'device') return null;
-  const officeName = savedAuthor() || (access.kind === 'admin' ? (access.user.displayName ?? '') : '') || '이름 없음';
+  const officeName = savedAuthor() || (access.user.displayName ?? '') || '이름 없음';
   const role = access.kind === 'admin' ? (access.role === 'owner' ? '대표교사' : '부관리자') : '교직원';
   const officeSub = access.kind === 'admin' ? (access.user.email ?? '') : access.deviceName;
   const name = mine ? mine.name || mine.email : officeName;
@@ -60,7 +60,7 @@ export function AccountMenu({ onLeave, className = '', mine }: Props) {
           )}
           <button className="account-item" role="menuitem" onClick={() => { setOpen(false); onLeave(); }}>
             <IconLogout size={16} />
-            {mine ? '내교실 로그아웃' : access.kind === 'admin' ? '로그아웃하기' : '나가기'}
+            {mine ? '내교실 로그아웃' : access.user.isAnonymous ? '나가기' : '로그아웃하기'}
           </button>
         </div>
       )}

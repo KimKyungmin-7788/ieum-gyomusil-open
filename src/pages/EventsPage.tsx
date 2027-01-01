@@ -9,6 +9,7 @@ import { useSchedule, weekLanes, yearOf, type ScheduleItem } from '../lib/schedu
 import { useSession } from '../lib/session';
 import { courseLabel } from '../lib/timetable';
 import type { SchoolEvent } from '../lib/types';
+import { MonthSheet } from './MonthSheet';
 
 const SCHEDULE = '학사일정';
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -59,7 +60,9 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
   const [dayOpen, setDayOpen] = useState<string | null>(null);
   const [neisHolidays, setHolidays] = useState<Map<string, string>>(new Map());
   const [holidayFail, setHolidayFail] = useState(false);
+  const [holidayFrom, setHolidayFrom] = useState(''); // 공휴일 답을 받은 달력의 첫날. from과 다르면 아직 불러오는 중
   const [hidden, setHidden] = useState<string[]>([]); // 꺼 둔 학사일정·부서
+  const [sheet, setSheet] = useState(false);
   const school = access.kind === 'admin' || access.kind === 'device' ? access.school : null;
 
   // 폰에서는 이번 달을 열면 오늘 줄로 내려 준다.
@@ -94,11 +97,13 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
         for (const h of items) map.set(h.date, map.has(h.date) ? `${map.get(h.date)} · ${h.name}` : h.name);
         setHolidays(map);
         setHolidayFail(false);
+        setHolidayFrom(from);
       })
       .catch(() => {
         if (!alive) return;
         setHolidays(new Map());
         setHolidayFail(true);
+        setHolidayFrom(from);
       });
     return () => {
       alive = false;
@@ -140,12 +145,13 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
     return [...deptNames.filter((d) => used.has(d)), ...[...used].filter((d) => !deptNames.includes(d))];
   }, [deptNames, events]);
 
+  const monthKey = `${cursor.year}-${String(cursor.month + 1).padStart(2, '0')}`;
+  const sortedEvents = useMemo(() => [...events].sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0)), [events]);
   const byDate = useMemo(() => {
     const map = new Map<string, SchoolEvent[]>();
-    for (const e of events) if (!hidden.includes(e.dept)) map.set(e.date, [...(map.get(e.date) ?? []), e]);
-    for (const list of map.values()) list.sort((a, b) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0));
+    for (const e of sortedEvents) if (!hidden.includes(e.dept)) map.set(e.date, [...(map.get(e.date) ?? []), e]);
     return map;
-  }, [events, hidden]);
+  }, [sortedEvents, hidden]);
 
   // 입력 창 목록: 부서 목록 + 이번 달에 쓰인 다른 부서
   const depts = useMemo(() => [...new Set([...deptNames, ...events.map((e) => e.dept)])], [deptNames, events]);
@@ -234,6 +240,11 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
         onToday={() => setCursor({ year: today.getFullYear(), month: today.getMonth() })}
       >
         {head}
+        {!home && (
+          <button type="button" className="btn btn-secondary" disabled={holidayFrom !== from} onClick={() => setSheet(true)}>
+            월중행사표
+          </button>
+        )}
       </CalHead>
       {holidayFail && <p className="muted">공휴일을 불러오지 못했습니다.</p>}
 
@@ -322,6 +333,16 @@ export function EventsPage({ home = false, head }: { home?: boolean; head?: Reac
         </div>
       )}
 
+      {sheet && (
+        <MonthSheet
+          data={{ month: monthKey, school: school?.name ?? '', events: sortedEvents.filter((e) => e.date.startsWith(monthKey)), bands, holidays }}
+          schedule={SCHEDULE}
+          names={[...(bands.length ? [SCHEDULE] : []), ...shownDepts]}
+          hidden={hidden}
+          holidayFail={holidayFail}
+          onClose={() => setSheet(false)}
+        />
+      )}
       {adding && <EventDialog schoolId={schoolId} date={adding} depts={depts} onClose={() => setAdding(null)} />}
       {opened &&
         (canEdit(opened) ? (

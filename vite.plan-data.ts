@@ -18,27 +18,19 @@ export const planData = (): Plugin => ({
   },
 });
 
-type Row = Record<string, unknown>;
-const pick = (r: Row, keys: string[]) => Object.fromEntries(keys.map((k) => [k, r[k]]));
-
-// 별도 사이트(누구나 씀)를 빌드할 때 공개해도 되는 항목만 골라 넣는다. 허용한 항목만 적는다.
-// 넣는 것: 성취기준(교육부 고시), 단원 이름, 성취수준 문장(국립특수교육원 평가 자료)
-// 빼는 것: 차시 활동·쪽수(지도서), 해설·적용 시 고려사항·참고자료(평가 자료)
+// 별도 사이트에서 누구나 받는 자료는 교과 목록 하나뿐이다. 교과별 자료는 로그인을 확인하는 서버 함수(plan-site/functions)가 준다.
+const CATALOG = './plan-site/.data/catalog.json';
 export const publicData = (): Plugin => ({
   name: 'plan-public-data',
-  apply: 'build',
+  configureServer(server) {
+    server.middlewares.use('/data/index.json', async (_req, res) => {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.end(await readFile(here(CATALOG)));
+    });
+  },
   async generateBundle() {
-    const ix = JSON.parse(await readFile(here('./plan-data/index.json'), 'utf8'));
-    const ach = JSON.parse(await readFile(here('./plan-data/achievement.json'), 'utf8'));
-    const emit = (fileName: string, source: string | Uint8Array) => this.emitFile({ type: 'asset', fileName, source });
-    emit('data/index.json', JSON.stringify({
-      noLessons: true,
-      ...pick(ix, ['dataVersion', 'schools', 'subjects']),
-      standards: ix.standards.map((r: Row) => pick(r, ['code', 'school', 'gradeBand', 'subject', 'areaCode', 'area', 'statement', 'hasAchievementLevels'])),
-      units: ix.units.map((r: Row) => pick(r, ['unitId', 'school', 'subject', 'grade', 'gradeBand', 'volume', 'unitNumber', 'title', 'kind'])),
-      links: ix.links.map((r: Row) => pick(r, ['code', 'unitId', 'tier', 'role'])),
-    }));
-    emit('data/achievement.json', JSON.stringify({ records: ach.records.map((r: Row) => pick(r, ['code', 'pool'])) }));
+    const emit = (fileName: string, source: Uint8Array) => this.emitFile({ type: 'asset', fileName, source });
+    emit('data/index.json', await readFile(here(CATALOG)));
     // 방침·약관 화면이 쓰는 글꼴과 모양은 이음교무실 것을 그대로 쓴다
     for (const f of ['fonts/HakgyoansimBareondotumR.otf', 'fonts/HakgyoansimBareondotumB.otf', 'policy.css']) emit(f, await readFile(here(`./public/${f}`)));
   },

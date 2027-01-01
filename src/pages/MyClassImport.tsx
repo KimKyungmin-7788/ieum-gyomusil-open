@@ -2,6 +2,7 @@
 // 누를 때 한 번만 읽고, '이대로 바꾸기'를 눌러야 바뀐다. 별도 사이트에는 들어가지 않는다.
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { savedAuthor } from '../lib/author';
+import { hideName } from '../lib/privacy';
 import { useSession } from '../lib/session';
 import { COURSES, homeroomOf, lessonsByTeacher, loadTimetables, subjectsByCell, type CourseId } from '../lib/timetable';
 import type { ImportProps } from '../myclass/App';
@@ -56,7 +57,7 @@ function TimetableDialog({ setup, update, close }: ImportProps & { close: () => 
     loadTimetables(schoolId).then((t) => {
       if (!live) return;
       setTts(t);
-      const me = savedAuthor();
+      const me = hideName(savedAuthor());
       if (lessonsByTeacher(t).has(me)) setWho(me);
     }, () => live && setErr(true));
     return () => { live = false; };

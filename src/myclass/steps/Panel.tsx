@@ -96,7 +96,7 @@ function Standards(p: P) {
 
 const slotKind = (i: number, n: number) => (i === n - 1 ? 'end' : i === 0 ? 'front' : 'mid');
 
-/** 성취수준 풀: 성취기준 → 가·나·다 → 문장 조각. 조각마다 구절을 고르고 '선택'을 눌러야 표에 들어간다. */
+/** 성취수준 풀: 성취기준 → 가·나·다 → 문장 조각. 앞 조각부터 차례로 구절을 고르고, 마지막 조각에서 '선택'을 눌러야 표에 들어간다. */
 function Levels({ block, active, setActive, ach, stdMap, setBlock }: P) {
   const [edit, setEdit] = useState({ code: block.codes.find((c) => ach?.get(c)?.pool.slots.length) ?? '', slot: 0 });
   const [drafts, setDrafts] = useState<Record<string, number[]>>({}); // 아직 '선택'하지 않은 조합
@@ -109,7 +109,7 @@ function Levels({ block, active, setActive, ach, stdMap, setBlock }: P) {
     <>
       {cur.text.trim() && !/다[.\s]*$/.test(cur.text) && <p className="note warn">{cur.label} 성취수준은 ‘~다’로 끝내 주세요.</p>}
       <h3>성취기준별 성취수준 기술을 위한 풀(pool)</h3>
-      <p className="note">바꿀 조각을 눌러 구절을 고른 뒤 <b>선택</b>을 누르면 표에 들어가요.</p>
+      <p className="note">앞 조각부터 차례로 구절을 고르고, 마지막 조각에서 <b>선택</b>을 누르면 표에 들어가요.</p>
       {block.codes.map((code) => {
         const a = ach?.get(code), n = a?.pool.slots.length ?? 0;
         return (
@@ -125,6 +125,7 @@ function Levels({ block, active, setActive, ach, stdMap, setBlock }: P) {
                   const on = inCell(lv) && compose(a, picks) === compose(a, saved);
                   const here = active.lv === lv && edit.code === code, slot = here ? a.pool.slots[edit.slot] : undefined;
                   const choose = () => { put(lv, (x) => setPicks(x, code, a, picks)); dropDraft(key); setEdit({ code, slot: -1 }); };
+                  const last = edit.slot === n - 1, next = () => setEdit({ code, slot: edit.slot + 1 });
                   return (
                     <li key={lv} className={`branch ${on ? 'in' : ''}`}>
                       <span className={`lv-tag lv${lv}`}>{l.label || lv + 1}</span>
@@ -139,17 +140,17 @@ function Levels({ block, active, setActive, ach, stdMap, setBlock }: P) {
                       </div>
                       {on
                         ? <button className="put" aria-label={`${l.label} 문장 빼기`} onClick={() => put(lv, (x) => ({ ...x, text: removeLine(x.text, compose(a, saved)) }))}>빼기</button>
-                        : !slot && <button className="put" aria-label={`${l.label} 문장 선택`} onClick={choose}>선택</button>}
+                        : !slot && <button className="put" aria-label={`${l.label} 문장 고르기`} onClick={() => { setActive({ ...active, lv }); setEdit({ code, slot: 0 }); }}>고르기</button>}
                       {slot && (
                         <div className={`options ${slotKind(edit.slot, n)}`}>
-                          <div className="options-head">‘{slot.head}’ 자리에 쓸 구절</div>
+                          <div className="options-head">{n > 1 && <b>{edit.slot + 1}/{n} </b>}‘{slot.head}’ 자리에 쓸 구절</div>
                           <div role="radiogroup" aria-label={`${l.label}: ‘${slot.head}’ 자리에 쓸 구절`}>
                             {[slot.head, ...slot.phrases].map((ph, k, all) => {
                               if (all.indexOf(ph) !== k) return null;
                               const sel = phrase(picks, edit.slot) === ph;
                               return (
                                 <button key={k} className={`option ${sel ? 'on' : ''}`} role="radio" aria-checked={sel}
-                                  onClick={() => setDrafts((d) => ({ ...d, [key]: picks.map((v, i) => (i === edit.slot ? k - 1 : v)) }))}>
+                                  onClick={() => { setDrafts((d) => ({ ...d, [key]: picks.map((v, i) => (i === edit.slot ? k - 1 : v)) })); if (!last) next(); }}>
                                   <span>{ph}{k === 0 && <small> 성취기준 그대로</small>}</span>
                                   {block.levels.map((o, i) => i !== lv && inCell(i) && phrase(savedOf(i), edit.slot) === ph && <span key={i} className={`lv-tag lv${i}`} title={`${o.label}에서 쓰고 있어요`}>{o.label}</span>)}
                                 </button>
@@ -158,7 +159,9 @@ function Levels({ block, active, setActive, ach, stdMap, setBlock }: P) {
                           </div>
                           <div className="options-foot">
                             <button className="mc-btn ghost" onClick={() => { dropDraft(key); setEdit({ code, slot: -1 }); }}>취소</button>
-                            <button className="mc-btn primary" disabled={on} onClick={choose}>{on ? '표에 들어 있음' : '선택'}</button>
+                            {last
+                              ? <button className="mc-btn primary" disabled={on} onClick={choose}>{on ? '표에 들어 있음' : '선택'}</button>
+                              : <button className="mc-btn primary" onClick={next}>다음 조각 →</button>}
                           </div>
                         </div>
                       )}

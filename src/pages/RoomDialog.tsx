@@ -3,8 +3,10 @@ import { arrayRemove, arrayUnion, deleteDoc, doc, FieldPath, serverTimestamp, se
 import { auth, db } from '../firebase';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { IconChevronLeft, IconChevronRight, IconClose } from '../components/Icons';
+import { PrivacyError } from '../components/PrivacyError';
 import { useToast } from '../components/Toast';
-import { saveAuthor, savedAuthor } from '../lib/author';
+import { authorLabel } from '../lib/author';
+import { privateIn } from '../lib/privacy';
 import { cellState, enterManagerPin, parseYmd, schoolWeek, useBookings, useIsManager, ymd } from '../lib/rooms';
 import { downloadTemplate, readTemplate } from '../lib/roomsExcel';
 import type { Booking, FixedSchedule, Period, Room } from '../lib/types';
@@ -19,13 +21,12 @@ type Props = {
   fixed: FixedSchedule | undefined;
   isAdmin: boolean;
   isOwner: boolean;
-  adminName: string;
   onEdit: () => void;
   onClose: () => void;
 };
 
 // 방 모달: 날짜를 고르면 그날 교시 표가 나오고, 빈 교시에 예약한다.
-export function RoomDialog({ schoolId, room, periods, fixed, isAdmin, isOwner, adminName, onEdit, onClose }: Props) {
+export function RoomDialog({ schoolId, room, periods, fixed, isAdmin, isOwner, onEdit, onClose }: Props) {
   const toast = useToast();
   const todayKey = ymd(new Date());
   const [date, setDate] = useState(() => {
@@ -36,7 +37,6 @@ export function RoomDialog({ schoolId, room, periods, fixed, isAdmin, isOwner, a
   const bookings = useBookings(schoolId, week[0], week[4]);
   const [writing, setWriting] = useState<number | null>(null);
   const [text, setText] = useState('');
-  const [author, setAuthor] = useState(() => savedAuthor() || adminName);
   const [busy, setBusy] = useState(false);
   const [cancel, setCancel] = useState<Booking | null>(null);
   const myUid = auth.currentUser?.uid;
@@ -86,7 +86,7 @@ export function RoomDialog({ schoolId, room, periods, fixed, isAdmin, isOwner, a
     if (!preview) return;
     setBusy(true);
     try {
-      await setDoc(fixedRef, { ...preview, off: {}, updatedBy: (author || room.managerName || '담당자').slice(0, 20) });
+      await setDoc(fixedRef, { ...preview, off: {}, updatedBy: authorLabel() });
       toast('고정 시간표를 저장했습니다.');
       setPreview(null);
     } catch {
@@ -136,7 +136,7 @@ export function RoomDialog({ schoolId, room, periods, fixed, isAdmin, isOwner, a
 
   async function book(e: FormEvent) {
     e.preventDefault();
-    if (writing === null || !text.trim() || !author.trim() || busy) return;
+    if (writing === null || !text.trim() || privateIn(text) || busy) return;
     setBusy(true);
     try {
       await setDoc(doc(db, `schools/${schoolId}/bookings/${room.id}_${date}_${writing}`), {
@@ -144,11 +144,10 @@ export function RoomDialog({ schoolId, room, periods, fixed, isAdmin, isOwner, a
         date,
         period: writing,
         text: text.trim(),
-        author: author.trim(),
+        author: authorLabel(),
         createdBy: myUid,
         createdAt: serverTimestamp(),
       });
-      saveAuthor(author.trim());
       toast(`${periods[writing].label} 예약을 마쳤습니다.`);
       setWriting(null);
       setText('');
@@ -260,23 +259,13 @@ export function RoomDialog({ schoolId, room, periods, fixed, isAdmin, isOwner, a
                       aria-label="학급·용도"
                       required
                     />
-                    {!savedAuthor() && !adminName && (
-                      <input
-                        className="input rd-author"
-                        value={author}
-                        maxLength={20}
-                        onChange={(e) => setAuthor(e.target.value)}
-                        placeholder="실명"
-                        aria-label="예약자 실명"
-                        required
-                      />
-                    )}
-                    <button className="btn btn-primary btn-sm" disabled={busy || !text.trim() || !author.trim()}>
+                    <button className="btn btn-primary btn-sm" disabled={busy || !text.trim() || !!privateIn(text)}>
                       예약하기
                     </button>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => setWriting(null)}>
                       그만두기
                     </button>
+                    <PrivacyError text={text} />
                   </form>
                 ) : (
                   <>

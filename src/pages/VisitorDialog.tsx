@@ -2,10 +2,12 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { auth } from '../firebase';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { IconClose } from '../components/Icons';
+import { PrivacyError } from '../components/PrivacyError';
 import { useToast } from '../components/Toast';
-import { saveAuthor, savedAuthor } from '../lib/author';
+import { savedRoom, saveRoom } from '../lib/author';
+import { hideAuthor, hideMiddle } from '../lib/privacy';
 import { ymd } from '../lib/rooms';
-import { checkVisitor, COURSES, deleteVisitor, PURPOSES, saveVisitor, WEEKDAYS, type VisitorInput } from '../lib/visitors';
+import { checkVisitor, COURSES, deleteVisitor, hideVisitor, PURPOSES, saveVisitor, WEEKDAYS, type VisitorInput } from '../lib/visitors';
 import type { Visitor, VisitSlot } from '../lib/types';
 
 type Props = {
@@ -13,14 +15,14 @@ type Props = {
   visitor?: Visitor; // 있으면 고치기(권한이 없으면 보기만)
   depts: string[];
   isAdmin: boolean;
-  adminName: string;
   onClose: () => void;
 };
 
 const DIRECT = '직접 입력';
 
 // 방문자 등록·고치기 창
-export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName, onClose }: Props) {
+export function VisitorDialog({ schoolId, visitor, depts, isAdmin, onClose }: Props) {
+  const v = visitor && hideVisitor(visitor);
   const toast = useToast();
   const canEdit = !v || isAdmin || v.createdBy === auth.currentUser?.uid;
   const presetPurpose = !v || PURPOSES.includes(v.purpose);
@@ -40,7 +42,7 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
   const [spec, setSpec] = useState(v?.spec ?? '');
   const [hours, setHours] = useState(v?.hours ?? '');
   const [note, setNote] = useState(v?.note ?? '');
-  const [author, setAuthor] = useState(v?.author ?? (savedAuthor() || adminName));
+  const [author, setAuthor] = useState(v ? hideAuthor(v.author) : savedRoom());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -89,8 +91,8 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
     setBusy(true);
     try {
       await saveVisitor(schoolId, input, v);
-      if (!v) saveAuthor(author.trim());
-      toast(v ? '방문자 정보를 고쳤습니다.' : `${name.trim()} 님을 등록했습니다.`);
+      if (!v) saveRoom(author);
+      toast(v ? '방문자 정보를 고쳤습니다.' : `${hideMiddle(name)} 님을 등록했습니다.`);
       onClose();
     } catch {
       setError('저장하지 못했습니다. 잠시 뒤 다시 해 주세요.');
@@ -141,10 +143,13 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
             <div className="field">
               <label htmlFor="vd-name">방문자 이름</label>
               <input id="vd-name" className="input" value={name} maxLength={30} onChange={(e) => setName(e.target.value)} />
+              <PrivacyError text={name} />
+              <span className="hint">가운데 글자는 가려서 저장합니다.</span>
             </div>
             <div className="field">
               <label htmlFor="vd-org">소속·기관</label>
               <input id="vd-org" className="input" value={org} maxLength={50} onChange={(e) => setOrg(e.target.value)} />
+              <PrivacyError text={org} />
             </div>
           </div>
 
@@ -160,6 +165,7 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
               {purposeSel === DIRECT && (
                 <input className="input" aria-label="방문 목적 직접 입력" value={purposeText} maxLength={20} onChange={(e) => setPurposeText(e.target.value)} />
               )}
+              <PrivacyError text={purposeText} />
             </div>
             <div className="field">
               <label htmlFor="vd-course">방문 과정</label>
@@ -177,6 +183,7 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
               <div className="field">
                 <label htmlFor="vd-spec">교육 내용</label>
                 <input id="vd-spec" className="input" value={spec} maxLength={100} onChange={(e) => setSpec(e.target.value)} placeholder="예: 난타, 원예 치료" />
+                <PrivacyError text={spec} />
               </div>
               <div className="field">
                 <label htmlFor="vd-hours">시수</label>
@@ -198,6 +205,7 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
             <div className="field">
               <label htmlFor="vd-staff">담당자</label>
               <input id="vd-staff" className="input" value={staff} maxLength={20} onChange={(e) => setStaff(e.target.value)} />
+              <span className="hint">끝 글자는 가려서 저장합니다.</span>
             </div>
           </div>
 
@@ -254,11 +262,11 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
 
           <div className="vd-two">
             <div className="field">
-              <label htmlFor="vd-car">차량번호·차종</label>
-              <input id="vd-car" className="input" value={car} maxLength={30} onChange={(e) => setCar(e.target.value)} placeholder="예: 12가 3456 흰색 SUV" />
+              <label htmlFor="vd-car">차량번호 뒤 4자리</label>
+              <input id="vd-car" className="input" value={car} maxLength={30} onChange={(e) => setCar(e.target.value)} placeholder="예: 3456" />
             </div>
             <div className="field">
-              <label htmlFor="vd-author">등록한 사람</label>
+              <label htmlFor="vd-author">등록한 교실</label>
               <input id="vd-author" className="input" value={author} maxLength={20} onChange={(e) => setAuthor(e.target.value)} />
             </div>
           </div>
@@ -266,6 +274,7 @@ export function VisitorDialog({ schoolId, visitor: v, depts, isAdmin, adminName,
           <div className="field">
             <label htmlFor="vd-note">비고</label>
             <input id="vd-note" className="input" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+            <PrivacyError text={note} />
           </div>
 
         </div>

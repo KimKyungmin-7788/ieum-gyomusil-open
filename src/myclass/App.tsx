@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react';
 import { nameFor } from './account';
 import { baseOf, freeze, slotsOf, type Board } from './board';
-import { loadAchievements, loadIndex, type Achievement, type Index } from './data';
+import { loadAchievements, loadIndex, putLessons, type Achievement, type Index, type SubjectData } from './data';
 import { initialPlan, type Plan } from './plan';
 import { classLabel, iso, type Setup } from './setup';
 import { deletePlan, hasLock, isLockOn, loadBoard, loadPlans, loadSetup, lockNow, putBoard, putPlan, putSetup } from './store';
@@ -42,12 +42,14 @@ const SEEN = 'myclass-board-seen';
 /** 이만큼 쓰지 않으면 잠근다 */
 const IDLE = 15 * 60 * 1000;
 
-/** 이음교무실 안에서 열 때 받는 것: 온라인교무실/내교실 탭과 계정 버튼, 계정 저장소, 학교 자료 가져오기 버튼. 별도 사이트에는 없다. */
-interface Host { contact?: string; tabs?: ReactNode; side?: ReactNode; top?: ReactNode; cloud?: Cloud; imports?: { Timetable: ComponentType<ImportProps>; Calendar: ComponentType<ImportProps> } }
+/** 이음교무실 안에서 열 때 받는 것: 온라인교무실/내교실 탭과 계정 버튼, 계정 저장소, 학교 자료 가져오기 버튼. 별도 사이트에는 없다.
+ * door는 교과 양식을 열기 전에 로그인을 확인하고 그 교과의 자료를 받는 문이다. 자료를 plan-data에서 바로 읽는 시험 모드에는 없다. */
+interface Host { contact?: string; tabs?: ReactNode; side?: ReactNode; top?: ReactNode; cloud?: Cloud; imports?: { Timetable: ComponentType<ImportProps>; Calendar: ComponentType<ImportProps> }; door?: ComponentType<DoorProps> }
 export interface ImportProps { setup: Setup; update: (f: (s: Setup) => Setup) => void }
+export interface DoorProps { subject: string; done: (d: SubjectData) => void }
 const SYNC_LABEL = { saving: '저장 중', cloud: '계정에 저장됨', local: '이 컴퓨터에만 저장됨' };
 
-export default function App({ contact, tabs, side, top, cloud, imports }: Host) {
+export default function App({ contact, tabs, side, top, cloud, imports, door: Door }: Host) {
   const [ix, setIx] = useState<Index | null>(null);
   const [ach, setAch] = useState<Map<string, Achievement> | null>(null);
   const [err, setErr] = useState('');
@@ -79,7 +81,8 @@ export default function App({ contact, tabs, side, top, cloud, imports }: Host) 
   };
   useEffect(() => {
     loadIndex().then(setIx).catch((e) => setErr(String(e.message ?? e)));
-    loadAchievements().then(setAch).catch(() => setAch(new Map()));
+    if (Door) setAch(new Map());
+    else loadAchievements().then(setAch).catch(() => setAch(new Map()));
     hasLock().then((l) => (l ? setLocked(true) : load())).catch((e) => setDbErr(String(e?.message ?? e)));
     navigator.storage?.persist?.();
   }, []);
@@ -145,6 +148,12 @@ export default function App({ contact, tabs, side, top, cloud, imports }: Host) 
 
   const update = (f: (p: Plan) => Plan) => setPlans((ps) => ps && ps.map((p) => (p.id === curId ? { ...f(p), updatedAt: Date.now() } : p)));
   const stdMap = useMemo(() => new Map(ix?.standards.map((s) => [s.code, s]) ?? []), [ix]);
+  /** 문을 지나 받은 교과 자료를 더한다 */
+  const addSubject = ({ achievements, lessons, ...d }: SubjectData) => {
+    putLessons(lessons);
+    setAch((m) => new Map([...(m ?? []), ...achievements.map((a) => [a.code, a] as const)]));
+    setIx((x) => x && { ...x, standards: [...x.standards, ...d.standards], units: [...new Map([...x.units, ...d.units].map((u) => [u.unitId, u])).values()], links: [...x.links, ...d.links] });
+  };
   // 열 순서와 학급은 학교 양식이므로 가장 최근 계획에서 물려받는다
   const create = () => {
     const last = [...plans!].sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -267,6 +276,8 @@ export default function App({ contact, tabs, side, top, cloud, imports }: Host) 
             </div>
           ))}
           {sync.big.map((id) => <div key={id} className="sync-note" role="status"><span>{docName(id)}: 글이 너무 많아 계정에 저장하지 못했어요. 이 컴퓨터에는 남아 있어요.</span></div>)}
+          {/* 홈의 단원과 차시는 계획을 만든 교과의 자료를 받아야 나온다. 받지 못해도 홈은 그대로 쓴다 */}
+          {Door && ix && menu.id === 'home' && <div hidden>{[...new Set(made.map((p) => p.subject!))].filter((s) => !ix.standards.some((x) => x.subject === s)).map((s) => <Door key={s} subject={s} done={addSubject} />)}</div>}
           {menu.id === 'home'
             ? <HomePage ix={ix} setup={setup} plans={made} stdMap={stdMap} board={board} update={(f) => setBoard((b) => b && f(b))} updatePlan={updatePlan} openPlan={openTab} go={setMenuId} log={log} />
             : menu.id === 'record' ? <RecordsPage setup={setup} board={board} log={log} go={setMenuId} />
@@ -278,6 +289,8 @@ export default function App({ contact, tabs, side, top, cloud, imports }: Host) 
               ? <div className="fatal">교육과정 자료를 불러오지 못했어요. 인터넷 연결을 확인하고 새로 고쳐 주세요.<br /><small>{err}</small></div>
             : !plan
               ? <PlanList ix={ix} plans={plans.filter((p) => p.subject)} open={setCurId} create={create} remove={remove} foot={planOnly} contact={contact} />
+              : plan.editing && Door && !ix.standards.some((s) => s.subject === plan.subject)
+                ? <Door key={plan.subject} subject={plan.subject!} done={addSubject} />
               : plan.editing
                 ? <FormEditor key={plan.id} ix={ix} plan={plan} update={update} ach={ach} stdMap={stdMap} names={setup.students.map((s) => s.name)} />
                 : <StepSubject ix={ix} plan={plan} update={update} />}

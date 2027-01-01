@@ -1,6 +1,7 @@
 node_modules
 dist
 dist-plan
+dist-demo
 dist-base
 # 학교 값과 그 값으로 채운 파일
 school.config.json
@@ -12,6 +13,7 @@ installer/schools
 /node/
 # 지도서·평가 자료에서 옮긴 글. 저장소와 배포 파일에 넣지 않는다.
 plan-data
+plan-site/.data
 .wrangler
 .dev.vars
 .env*

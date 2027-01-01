@@ -1,3 +1,4 @@
+import { hideAuthor } from '../lib/privacy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { collection, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
 import { db } from '../firebase';
@@ -5,7 +6,8 @@ import { deptColor } from '../lib/dept';
 import type { SchoolEvent } from '../lib/types';
 import { IconBell, IconMeal, IconNews, IconRefresh, IconSchedule } from '../components/Icons';
 import { useSession } from '../lib/session';
-import { ALLERGENS, fetchMeal, type Meal } from '../lib/meal';
+import { ALLERGENS, fetchMeals, type Dish, type Meal } from '../lib/meal';
+import { schoolWeek, ymd } from '../lib/rooms';
 import { EventsPage } from './EventsPage';
 import { TodayBox } from './TodayBox';
 import { WeeklyPage } from './WeeklyPage';
@@ -52,69 +54,99 @@ export function HomePage() {
   );
 }
 
-type Phase = { at: 'loading' } | { at: 'done'; meal: Meal | null } | { at: 'error' };
+type Phase = { at: 'loading' } | { at: 'done'; meals: Meal[] } | { at: 'error' };
 const WEEK = ['일', '월', '화', '수', '목', '금', '토'];
+const allergy = (d: Dish) => (d.codes.length ? `알레르기: ${d.codes.map((c) => ALLERGENS[c]).join(', ')}` : undefined);
 
-// 오늘 급식: 학교의 NEIS 코드로 점심 메뉴를 불러온다.
+// 급식: 학교의 NEIS 코드로 오늘 또는 이번 주(주말이면 다음 주) 점심 메뉴를 불러온다.
 function MealCard() {
   const { access } = useSession();
   const school = access.kind === 'admin' || access.kind === 'device' ? access.school : null;
+  const [view, setView] = useState<'day' | 'week'>('day');
   const [phase, setPhase] = useState<Phase>({ at: 'loading' });
-  const alive = useRef(true);
-  const today = new Date();
-  const dateKey = `${today.getFullYear()}${String(today.getMonth() + 1).padStart(2, '0')}${String(today.getDate()).padStart(2, '0')}`;
-
-  const load = useCallback(async () => {
-    if (!school) return;
-    setPhase({ at: 'loading' });
-    try {
-      const meal = await fetchMeal(school.neisOfficeCode, school.neisSchoolCode, dateKey);
-      if (alive.current) setPhase({ at: 'done', meal });
-    } catch {
-      if (alive.current) setPhase({ at: 'error' });
-    }
-  }, [school, dateKey]);
+  const [tries, setTries] = useState(0);
+  const now = new Date();
+  const today = ymd(now);
+  const weekend = now.getDay() === 0 || now.getDay() === 6;
+  const days = view === 'day' ? [now] : schoolWeek(now);
+  const from = ymd(days[0]).replaceAll('-', '');
+  const to = ymd(days[days.length - 1]).replaceAll('-', '');
 
   useEffect(() => {
-    alive.current = true;
-    void load();
+    if (!school) return;
+    let alive = true;
+    setPhase({ at: 'loading' });
+    fetchMeals(school.neisOfficeCode, school.neisSchoolCode, from, to).then(
+      (meals) => alive && setPhase({ at: 'done', meals }),
+      () => alive && setPhase({ at: 'error' }),
+    );
     return () => {
-      alive.current = false;
+      alive = false;
     };
-  }, [load]);
+  }, [school, from, to, tries]);
+
+  const mealOf = (d: Date) => (phase.at === 'done' ? phase.meals.find((m) => m.date === ymd(d).replaceAll('-', '')) : undefined);
+  const meal = mealOf(now);
+  const md = (d: Date) => `${d.getMonth() + 1}월 ${d.getDate()}일`;
 
   return (
-    <section className="home-card">
+    <section className="home-card meal-card">
       <div className="spread">
         <h2 className="home-card-title">
           <IconMeal size={18} />
-          오늘 급식
+          급식
         </h2>
-        <span className="muted">
-          {today.getMonth() + 1}월 {today.getDate()}일 ({WEEK[today.getDay()]})
-        </span>
+        <div className="seg" role="group" aria-label="급식 기간">
+          <button className={view === 'day' ? 'on' : ''} aria-pressed={view === 'day'} onClick={() => setView('day')}>
+            오늘
+          </button>
+          <button className={view === 'week' ? 'on' : ''} aria-pressed={view === 'week'} onClick={() => setView('week')}>
+            {weekend ? '다음 주' : '이번 주'}
+          </button>
+        </div>
       </div>
+      <span className="muted">{view === 'day' ? `${md(now)} (${WEEK[now.getDay()]})` : `${md(days[0])} ~ ${md(days[days.length - 1])}`}</span>
       {phase.at === 'loading' && <p className="home-card-empty">급식을 불러오고 있습니다.</p>}
       {phase.at === 'error' && (
         <div className="home-card-empty stack" style={{ gap: 8 }}>
           <span>급식을 불러오지 못했습니다.</span>
-          <button className="btn btn-secondary" onClick={() => void load()}>
+          <button className="btn btn-secondary" onClick={() => setTries((n) => n + 1)}>
             <IconRefresh size={16} />
             다시 불러오기
           </button>
         </div>
       )}
-      {phase.at === 'done' && !phase.meal && <p className="home-card-empty">오늘은 급식이 없는 날입니다.</p>}
-      {phase.at === 'done' && phase.meal && (
+      {phase.at === 'done' && view === 'week' && (
+        <ul className="meal-week">
+          {days.map((d) => (
+            <li key={ymd(d)} className={ymd(d) === today ? 'now' : ''}>
+              <b>
+                {WEEK[d.getDay()]}
+                <small>{d.getDate()}일</small>
+              </b>
+              <p>
+                {mealOf(d)?.dishes.map((x, i, all) => (
+                  <span key={i} title={allergy(x)}>
+                    {x.name}
+                    {i < all.length - 1 && ', '}
+                  </span>
+                )) ?? <span className="muted">급식 없음</span>}
+              </p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {phase.at === 'done' && view === 'day' && !meal && <p className="home-card-empty">오늘은 급식이 없는 날입니다.</p>}
+      {view === 'day' && meal && (
         <>
           <ul className="meal-list">
-            {phase.meal.dishes.map((d, i) => (
-              <li key={`${i}-${d.name}`} title={d.codes.length ? `알레르기: ${d.codes.map((c) => ALLERGENS[c]).join(', ')}` : undefined}>
+            {meal.dishes.map((d, i) => (
+              <li key={`${i}-${d.name}`} title={allergy(d)}>
                 {d.name}
               </li>
             ))}
           </ul>
-          {phase.meal.kcal && <p className="muted">{phase.meal.kcal}</p>}
+          {meal.kcal && <p className="muted">{meal.kcal}</p>}
         </>
       )}
     </section>
@@ -270,7 +302,7 @@ function NewsCard() {
                   {e.content}
                 </div>
                 <div className="news-meta">
-                  {e.author} · {mm}월 {dd}일 행사{e.createdAt ? ` · ${ago(e.createdAt.toMillis())} 등록` : ''}
+                  {hideAuthor(e.author)} · {mm}월 {dd}일 행사{e.createdAt ? ` · ${ago(e.createdAt.toMillis())} 등록` : ''}
                 </div>
               </li>
             );

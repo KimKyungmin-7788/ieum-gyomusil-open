@@ -3,10 +3,12 @@ import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { EventDetail, EventDialog } from '../components/EventDialog';
 import { IconPlus } from '../components/Icons';
+import { useCollects, useSent } from '../lib/collects';
 import { deptColor } from '../lib/dept';
 import { useSession } from '../lib/session';
 import type { WeeklyItem } from '../lib/types';
 import { ymd } from '../lib/weekly';
+import { DueTag } from './CollectPage';
 
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
 type Item = WeeklyItem & { fromEvents: boolean };
@@ -48,6 +50,11 @@ export function TodayBox() {
     };
   }, [schoolId, todayKey]);
 
+  const collects = useCollects(schoolId, 'soon', todayKey);
+  const { sent } = useSent(myUid);
+  // 제출함으로 표시한 취합은 홈에서 뺀다
+  const dues = Array.isArray(collects) ? collects.filter((c) => !sent.includes(c.id)) : [];
+
   const byCreated = (a: Item, b: Item) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0);
   const list = useMemo(() => [...[...events].sort(byCreated), ...[...weekly].sort(byCreated)], [events, weekly]);
   const depts = useMemo(() => [...new Set([...deptNames, ...list.map((e) => e.dept)])], [deptNames, list]);
@@ -56,8 +63,8 @@ export function TodayBox() {
     <section className="today-box" aria-label="오늘의 일정">
       <div className="spread">
         <h2 className="today-title">
-          오늘의 일정
-          <span className="muted">
+          TODAY
+          <span className="today-date">
             {today.getMonth() + 1}월 {today.getDate()}일 ({WEEKDAYS[today.getDay()]})
           </span>
         </h2>
@@ -80,6 +87,23 @@ export function TodayBox() {
               </button>
             );
           })}
+        </div>
+      )}
+      {dues.length > 0 && (
+        <div className="co-today">
+          <h3>취합 마감</h3>
+          {dues.map((c) => (
+            <div key={c.id}>
+              <DueTag due={c.due} today={todayKey} />
+              <span className="co-dept" style={{ color: deptColor(c.dept, deptNames).strong }}>
+                {c.dept}
+              </span>
+              <strong>{c.title}</strong>
+              <a href={c.url} target="_blank" rel="noopener noreferrer" aria-label={`${c.title} 시트 열기`}>
+                시트 열기
+              </a>
+            </div>
+          ))}
         </div>
       )}
       {adding && <EventDialog schoolId={schoolId} date={todayKey} depts={depts} onClose={() => setAdding(false)} />}

@@ -1,20 +1,33 @@
+import { hideName, privateIn } from '../lib/privacy';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, doc, getDocs, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { IconBell, IconCalendar, IconDevice, IconKey, IconRefresh, IconSwap, IconTrash, IconUserPlus } from '../components/Icons';
 import { SectionHead } from '../components/SectionHead';
 import { useToast } from '../components/Toast';
+import { authorLabel } from '../lib/author';
 import { formatCode, generateCode } from '../lib/code';
 import { formatDateTime, isPermissionDenied } from '../lib/format';
+import { inviteLink, inviteText } from '../lib/invite';
+import { clearDevices } from '../lib/newYear';
+import { useBackupDate } from '../lib/schoolBackup';
 import { useSession } from '../lib/session';
 import type { CodeRequest, Device, Roles } from '../lib/types';
+import { AccountsSection } from './AccountsSection';
+import { BackupDialog, BackupLate, BackupSection, type BackupStep } from './BackupSection';
+import { HideOldSection } from './HideOldSection';
+import { NewYearSection } from './NewYear';
+import { RepairCodeSection } from './RepairGate';
 import { PeriodsSection, RoomsSection } from './RoomsManage';
 
 export function ManagePage() {
   const { access } = useSession();
   const navigate = useNavigate();
+  const [backup, setBackup] = useState<BackupStep>(null);
+  const backs = access.kind === 'admin' && access.role === 'owner';
+  const backedUp = useBackupDate(backs ? access.schoolId : '');
   if (access.kind !== 'admin') return null;
   const isOwner = access.role === 'owner';
 
@@ -24,7 +37,7 @@ export function ManagePage() {
         <div>
           <h1 className="page-title">관리</h1>
           <p className="muted">
-            {isOwner ? '학교 코드, 입장 기기, 관리자, 월중행사 부서 목록, 특별실과 교시를 관리합니다.' : '부관리자는 코드 요청 알림함과 학교 코드를 볼 수 있습니다.'}
+            {isOwner ? '교직원 초대와 승인, 관리자, 월중행사 부서 목록, 특별실과 교시를 관리합니다.' : '부관리자는 교직원을 초대하고 승인하며 코드 요청 알림함을 볼 수 있습니다.'}
           </p>
         </div>
         {access.isOperator && (
@@ -33,25 +46,38 @@ export function ManagePage() {
           </button>
         )}
       </div>
+      {backs && <BackupLate on={backedUp} onSave={() => setBackup('save')} />}
+      <NewYearSection />
       <div className="grid-2">
-        <CodeSection schoolId={access.schoolId} isOwner={isOwner} currentYear={access.school.academicYear} />
+        <InviteSection schoolId={access.schoolId} schoolName={access.school.name} isOwner={isOwner} />
         <RequestsSection schoolId={access.schoolId} />
+        <AccountsSection schoolId={access.schoolId} />
         <DevicesSection schoolId={access.schoolId} isOwner={isOwner} />
         <AdminsSection schoolId={access.schoolId} isOwner={isOwner} myEmail={access.user.email ?? ''} />
         <DeptSection schoolId={access.schoolId} isOwner={isOwner} />
         <RoomsSection schoolId={access.schoolId} isOwner={isOwner} />
+        <RepairCodeSection schoolId={access.schoolId} isOwner={isOwner} />
         <PeriodsSection schoolId={access.schoolId} isOwner={isOwner} />
+        {isOwner && <HideOldSection schoolId={access.schoolId} />}
+        {backs && <BackupSection on={backedUp} onStep={setBackup} />}
       </div>
+      {backs && backup && (
+        <BackupDialog
+          step={backup}
+          schoolId={access.schoolId}
+          by={authorLabel()}
+          onClose={() => setBackup(null)}
+        />
+      )}
     </div>
   );
 }
 
-function CodeSection({ schoolId, isOwner, currentYear }: { schoolId: string; isOwner: boolean; currentYear: number }) {
+function InviteSection({ schoolId, schoolName, isOwner }: { schoolId: string; schoolName: string; isOwner: boolean }) {
   const toast = useToast();
   const { refresh } = useSession();
   const [code, setCode] = useState<{ code: string; academicYear: number } | null>(null);
   const [asking, setAsking] = useState(false);
-  const [year, setYear] = useState(String(currentYear));
   const [busy, setBusy] = useState(false);
 
   useEffect(
@@ -63,27 +89,13 @@ function CodeSection({ schoolId, isOwner, currentYear }: { schoolId: string; isO
   );
 
   async function reissue() {
-    const y = Number(year);
-    if (!Number.isInteger(y) || y < 2020 || y > 2100) return;
     setBusy(true);
     try {
-      const batch = writeBatch(db);
-      batch.update(doc(db, `schools/${schoolId}/private/code`), {
-        code: generateCode(),
-        academicYear: y,
-        issuedAt: serverTimestamp(),
-      });
-      if (y !== currentYear) batch.update(doc(db, `schools/${schoolId}`), { academicYear: y });
-      await batch.commit();
+      await updateDoc(doc(db, `schools/${schoolId}/private/code`), { code: generateCode(), issuedAt: serverTimestamp() });
       // 이전 코드로 입장한 기기 기록을 정리한다. (기록이 남아도 규칙상 이미 입장이 풀린 상태)
-      const devices = (await getDocs(collection(db, `schools/${schoolId}/devices`))).docs.map((d) => d.id);
-      for (let i = 0; i < devices.length; i += 400) {
-        const b = writeBatch(db);
-        devices.slice(i, i + 400).forEach((id) => b.delete(doc(db, `schools/${schoolId}/devices/${id}`)));
-        await b.commit();
-      }
+      await clearDevices(schoolId);
       setAsking(false);
-      toast('새 학교 코드를 발급했습니다. 모든 기기가 다시 입장해야 합니다.');
+      toast('새 학교 코드를 발급했습니다.');
       await refresh();
     } catch {
       toast('재발급하지 못했습니다. 다시 시도해 주세요.');
@@ -92,27 +104,38 @@ function CodeSection({ schoolId, isOwner, currentYear }: { schoolId: string; isO
     }
   }
 
+  async function copy(text: string, done: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(done);
+    } catch {
+      toast('복사하지 못했습니다. 글을 직접 선택해 복사해 주세요.');
+    }
+  }
+
   return (
     <section className="section stack">
-      <SectionHead icon={<IconKey size={20} />} title="학교 코드" sub="교직원에게 교내 메신저 등으로 직접 전해 주세요." />
-      <div className="spread">
+      <SectionHead icon={<IconKey size={20} />} title="교직원 초대" sub="안내문을 교내 메신저로 전해 주세요." />
+      <dl className="invite-lines">
         <div>
-          <div className="code-view" aria-label="학교 코드">
-            {code?.code ? formatCode(code.code) : '···-···'}
-          </div>
-          <div className="muted">{code?.academicYear}학년도 코드</div>
+          <dt>접속 링크</dt>
+          <dd>{inviteLink}</dd>
+          <button className="btn btn-secondary" aria-label="접속 링크 복사하기" onClick={() => copy(inviteLink, '접속 링크를 복사했습니다.')}>
+            복사하기
+          </button>
         </div>
-        <button
-          className="btn btn-secondary"
-          onClick={async () => {
-            if (!code) return;
-            await navigator.clipboard.writeText(code.code);
-            toast('코드를 복사했습니다.');
-          }}
-        >
-          복사하기
-        </button>
-      </div>
+        <div>
+          <dt>학교 코드{code && <small>{code.academicYear}학년도</small>}</dt>
+          <dd className="code-view">{code ? formatCode(code.code) : '···-···'}</dd>
+          <button className="btn btn-secondary" aria-label="학교 코드 복사하기" disabled={!code} onClick={() => code && copy(code.code, '코드를 복사했습니다.')}>
+            복사하기
+          </button>
+        </div>
+      </dl>
+      {code && <p className="invite-text">{inviteText(schoolName, code.code)}</p>}
+      <button className="btn btn-primary" disabled={!code} onClick={() => code && copy(inviteText(schoolName, code.code), '안내문을 복사했습니다.')}>
+        안내문 복사하기
+      </button>
       {isOwner && (
         <button className="btn btn-secondary" onClick={() => setAsking(true)}>
           <IconRefresh size={18} />
@@ -128,13 +151,7 @@ function CodeSection({ schoolId, isOwner, currentYear }: { schoolId: string; isO
           onConfirm={reissue}
           onCancel={() => setAsking(false)}
         >
-          <p style={{ marginBottom: 12 }}>
-            지금 코드는 바로 쓸 수 없게 되고, 입장해 있던 모든 기기가 새 코드로 다시 입장해야 합니다.
-          </p>
-          <div className="field">
-            <label htmlFor="reissue-year">학년도</label>
-            <input id="reissue-year" className="input" inputMode="numeric" value={year} onChange={(e) => setYear(e.target.value)} />
-          </div>
+          지금 코드로는 더 신청할 수 없습니다. 승인받은 교직원 계정은 그대로 들어옵니다. 예전에 코드만으로 입장한 기기는 모두 나가게 됩니다.
         </ConfirmDialog>
       )}
     </section>
@@ -218,28 +235,28 @@ function DevicesSection({ schoolId, isOwner }: { schoolId: string; isOwner: bool
       const b = writeBatch(db);
       b.delete(doc(db, `schools/${schoolId}/devices/${target.id}`));
       await b.commit();
-      toast(`${target.realName ? target.realName + '(' + target.deviceName + ')' : target.deviceName}을(를) 내보냈습니다.`);
+      toast(`${target.realName ? hideName(target.realName) + '(' + target.deviceName + ')' : target.deviceName}을(를) 내보냈습니다.`);
       setTarget(null);
     } finally {
       setBusy(false);
     }
   }
 
+  if (!items?.length) return null;
   return (
     <section className="section stack">
       <SectionHead
         icon={<IconDevice size={20} />}
-        title={`입장한 기기 ${items ? items.length + '대' : ''}`}
-        sub={isOwner ? '모르는 기기가 있으면 내보내 주세요.' : undefined}
+        title={`예전 입장 기기 ${items.length}대`}
+        sub="계정 없이 학교 코드만으로 들어온 기기입니다. 코드를 재발급하면 모두 나갑니다."
       />
-      {items?.length === 0 && <p className="empty">아직 코드로 입장한 기기가 없습니다.</p>}
-      {items && items.length > 0 && (
+      {items.length > 0 && (
         <ul className="list">
           {items.map((d) => (
             <li key={d.id}>
               <div>
                 <div className="title">
-                  {d.realName ?? '실명 미입력'} <span className="muted">· {d.deviceName}</span>
+                  {d.realName ? hideName(d.realName) : '이름 없음'} <span className="muted">· {d.deviceName}</span>
                 </div>
                 <div className="muted">{formatDateTime(d.enteredAt)} 입장</div>
               </div>
@@ -261,7 +278,7 @@ function DevicesSection({ schoolId, isOwner }: { schoolId: string; isOwner: bool
           onConfirm={kick}
           onCancel={() => setTarget(null)}
         >
-          {target.realName ? `${target.realName}(${target.deviceName})` : target.deviceName}은(는) 학교 코드를 다시 입력해야 들어올 수 있습니다.
+          {target.realName ? `${hideName(target.realName)}(${target.deviceName})` : target.deviceName}은(는) 구글 계정으로 신청하고 승인받아야 들어올 수 있습니다.
         </ConfirmDialog>
       )}
     </section>
@@ -449,6 +466,7 @@ function DeptSection({ schoolId, isOwner }: { schoolId: string; isOwner: boolean
 
   async function save(e: FormEvent) {
     e.preventDefault();
+    if (privateIn(text)) return toast(privateIn(text));
     setBusy(true);
     try {
       await setDoc(ref, { names: names.slice(0, 60) });
@@ -464,8 +482,8 @@ function DeptSection({ schoolId, isOwner }: { schoolId: string; isOwner: boolean
     <section className="section stack">
       <SectionHead
         icon={<IconCalendar size={20} />}
-        title="월중행사 부서 목록"
-        sub="월중행사 입력 창의 주관 부서 목록입니다. 교직원이 직접 쓴 새 부서는 목록 끝에 자동으로 더해집니다."
+        title="부서 목록"
+        sub="월중행사와 업무분장이 함께 쓰는 부서 목록입니다. 교직원이 월중행사에 직접 쓴 새 부서는 목록 끝에 자동으로 더해집니다."
       />
       {isOwner ? (
         <form className="stack" onSubmit={save}>

@@ -1,17 +1,30 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { collection, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { db } from '../firebase';
 import { CalHead } from '../components/CalHead';
 import { EventDetail, EventDialog } from '../components/EventDialog';
 import { IconDownload, IconExport, IconPlus } from '../components/Icons';
+import { PrivacyError } from '../components/PrivacyError';
 import { useToast } from '../components/Toast';
-import { savedAuthor } from '../lib/author';
+import { savedRoom } from '../lib/author';
 import { deptColor } from '../lib/dept';
+import { privateIn } from '../lib/privacy';
 import { useSession } from '../lib/session';
 import type { SchoolEvent, WeeklyItem } from '../lib/types';
 import { addDays, downloadWeekly, mondayOf, WEEKDAY_NAMES, weekDays, weekInfo, weekTitle, ymd, type DayRow } from '../lib/weekly';
 
 const byCreated = (a: SchoolEvent, b: SchoolEvent) => (a.createdAt?.toMillis() ?? 0) - (b.createdAt?.toMillis() ?? 0);
+
+// 넓은 화면의 2열에서 글이 두 줄이 되는 일정에 표시를 달아 한 줄을 다 쓰게 한다(styles.css의 data-long).
+function markLong(list: HTMLElement) {
+  const cards = [...list.querySelectorAll<HTMLElement>('.wk-card')];
+  for (const c of cards) c.removeAttribute('data-long');
+  const long = cards.filter((c) => {
+    const [dept, ...texts] = [...c.children] as HTMLElement[];
+    return texts.some((t) => t.offsetHeight > dept.offsetHeight * 1.6);
+  });
+  for (const c of long) c.setAttribute('data-long', '');
+}
 
 // 주간업무계획: 학교 서식(요일, 월/일, 업무 계획, 주관, 비고, 공지사항)과 같은 표.
 // 그 주의 월중행사가 먼저 자동으로 나오고, 주간업무에만 넣은 일이 이어진다.
@@ -119,15 +132,29 @@ export function WeeklyPage({ head }: { head?: ReactNode }) {
     [days, events, weekly],
   );
 
+  const listRef = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => {
+    if (listRef.current) markLong(listRef.current);
+  }, [rows]);
+  // 창 너비가 바뀌거나 글꼴이 늦게 와서 줄 수가 달라지면 다시 잰다
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const ro = new ResizeObserver(() => markLong(list));
+    ro.observe(list);
+    void document.fonts.ready.then(() => markLong(list));
+    return () => ro.disconnect();
+  }, []);
+
   const depts = useMemo(() => [...new Set([...deptNames, ...events.map((e) => e.dept), ...weekly.map((e) => e.dept)])], [deptNames, events, weekly]);
   const canEdit = (e: SchoolEvent) => isAdmin || e.createdBy === myUid;
 
   async function saveNotice() {
-    if (noticeEdit === null) return;
+    if (noticeEdit === null || privateIn(noticeEdit)) return;
     try {
       await setDoc(doc(db, `schools/${schoolId}/weeklyNotes/${from}`), {
         text: noticeEdit.trim().slice(0, 1000),
-        by: savedAuthor().slice(0, 20),
+        by: savedRoom(),
         updatedAt: serverTimestamp(),
       });
       setNoticeEdit(null);
@@ -159,11 +186,12 @@ export function WeeklyPage({ head }: { head?: ReactNode }) {
         aria-label="공지사항"
         autoFocus
       />
+      <PrivacyError text={noticeEdit ?? ''} />
       <div className="row" style={{ justifyContent: 'flex-end', gap: 6 }}>
         <button className="btn btn-secondary" onClick={() => setNoticeEdit(null)}>
           취소
         </button>
-        <button className="btn btn-primary" onClick={saveNotice}>
+        <button className="btn btn-primary" onClick={saveNotice} disabled={!!privateIn(noticeEdit ?? '')}>
           저장하기
         </button>
       </div>
@@ -194,7 +222,7 @@ export function WeeklyPage({ head }: { head?: ReactNode }) {
       {holidayFail && <p className="muted">공휴일을 불러오지 못했습니다.</p>}
 
       {/* 화면용: 월중행사 달력과 같은 부서 색 태그 */}
-      <ul className="wk-days">
+      <ul className="wk-days" ref={listRef}>
         {rows.map((day, i) => {
           const d = days[i];
           const hol = holidays.get(day.date);

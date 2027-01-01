@@ -1,10 +1,11 @@
+import { privateIn } from '../lib/privacy';
 import { useEffect, useState, type ChangeEvent } from 'react';
 import { collection, deleteDoc, doc, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../firebase';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { IconMapPin } from '../components/Icons';
 import { useToast } from '../components/Toast';
-import { savedAuthor } from '../lib/author';
+import { authorLabel } from '../lib/author';
 import { useSession } from '../lib/session';
 import type { FloorPlan } from '../lib/types';
 
@@ -48,7 +49,7 @@ export function FloorsPage() {
   const { access } = useSession();
   const schoolId = access.kind === 'admin' || access.kind === 'device' ? access.schoolId : '';
   const canEdit = access.kind === 'admin' || access.kind === 'device';
-  const by = (savedAuthor() || (access.kind === 'admin' ? (access.user.displayName ?? '') : '') || '이름 없음').slice(0, 20);
+  const by = authorLabel();
   const toast = useToast();
   const [floors, setFloors] = useState<FloorPlan[] | null>(null);
   const [cur, setCur] = useState('');
@@ -194,6 +195,7 @@ function FloorForm({ schoolId, by, floor, nextOrder, onDone }: { schoolId: strin
 
   async function save() {
     if (!name.trim()) return setErr('층 이름을 적어 주세요.');
+    if (privateIn(name)) return setErr(privateIn(name));
     if (!image) return setErr('평면도 그림을 골라 주세요.');
     setBusy(true);
     try {

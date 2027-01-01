@@ -1,7 +1,8 @@
 // 예전 구글 시트(Apps Script 방문자 현황 앱)를 엑셀로 내려받은 파일을 읽어 방문자로 바꾼다.
 // 엑셀 부품은 파일을 고를 때만 불러온다. docs/VISITORS-PLAN.md 4장 '예전 시트에서 옮겨 오기'
+import { carTail, hideMiddle } from './privacy';
 import { ymd } from './rooms';
-import { checkVisitor, type VisitorInput } from './visitors';
+import { checkVisitor, hideVisitor, type VisitorInput } from './visitors';
 import type { Visitor, VisitSlot } from './types';
 
 export type ImportRow = {
@@ -9,7 +10,7 @@ export type ImportRow = {
   input: VisitorInput;
   notes: string[]; // 고쳐 넣은 점
   problem: string; // 있으면 옮기지 않는다
-  duplicate: boolean; // 같은 사람·유형·시작일이 이미 있으면 옮기지 않는다
+  duplicate: boolean; // 가린 이름·소속·유형·시작일이 같은 사람이 이미 있으면 옮기지 않는다
 };
 
 const DAY_INDEX: Record<string, number> = { 월: 1, 화: 2, 수: 3, 목: 4, 금: 5 };
@@ -111,7 +112,7 @@ export async function readOldSheet(file: File, existing: Visitor[]): Promise<Imp
     }
   }
 
-  const seen = new Set(existing.map((v) => `${v.name}|${v.kind}|${v.from}`));
+  const seen = new Set(existing.map((v) => `${hideMiddle(v.name)}|${v.org ?? ''}|${v.kind}|${v.from}`));
   const out: ImportRow[] = [];
   reg.data.slice(start).forEach((r, i) => {
     const name = text(r[cols.name]);
@@ -139,11 +140,13 @@ export async function readOldSheet(file: File, existing: Visitor[]): Promise<Imp
       else if (instSheet) notes.push('외부강사 목록에 없어 교육 내용을 비움');
     }
     const rawNote = text(r[cols.note]);
-    const input: VisitorInput = {
+    const car = text(r[cols.car]);
+    if (car && !carTail(car)) notes.push('차량번호 뒤 4자리를 찾지 못해 비움');
+    const input: VisitorInput = hideVisitor({
       kind,
       name: cut(name, 30),
       org: cut(text(r[cols.org]), 50),
-      car: cut(text(r[cols.car]), 30),
+      car: carTail(car),
       purpose: cut(purpose, 20),
       course: cut(text(r[cols.course]), 20),
       dept: cut(text(r[cols.dept]), 30),
@@ -156,13 +159,13 @@ export async function readOldSheet(file: File, existing: Visitor[]): Promise<Imp
       hours: cut(hours, 10),
       note: cut(rawNote.replace('✓ 입실확인', '').trim(), 200),
       author: '예전 시트에서 옮김',
-    };
+    });
     out.push({
       line: start + i + 1,
       input,
       notes,
       problem: checkVisitor(input),
-      duplicate: seen.has(`${input.name}|${input.kind}|${input.from}`),
+      duplicate: seen.has(`${input.name}|${input.org ?? ''}|${input.kind}|${input.from}`),
     });
   });
   if (out.length === 0) throw new Error('옮길 방문자가 없습니다. 방문자명 칸이 채워진 줄이 있는지 확인해 주세요.');

@@ -54,6 +54,38 @@ export function IconSchedule(props: IconProps) {
   );
 }
 
+export function IconRepair(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M14.5 6.5a4.5 4.5 0 0 1 5.7-1.2l-3 3 .5 2 2 .5 1.1-1.1a4.5 4.5 0 0 1-6 4.9l-6 6a2.1 2.1 0 0 1-3-3l6-6a4.5 4.5 0 0 1 2.7-5.1Z" />
+    </Icon>
+  );
+}
+
+export function IconCollect(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 13v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5M4 13l2.5-8h11L20 13M4 13h4.5l1.2 2.5h4.6L15.5 13H20" />
+    </Icon>
+  );
+}
+
+export function IconManual(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M12 6.5C10 5 7 4.5 4 5v13.5c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5ZM12 6.5V20" />
+    </Icon>
+  );
+}
+
+export function IconBackup(props: IconProps) {
+  return (
+    <Icon {...props}>
+      <path d="M4 4h16v5H4zM5.5 9v11h13V9M12 12v5m-2.2-2 2.2 2.2 2.2-2.2" />
+    </Icon>
+  );
+}
+
 export function IconMeal(props: IconProps) {
   return (
     <Icon {...props}>
@@ -213,6 +245,10 @@ export function IconDownload(props: IconProps) {
   );
 }
 
+export function IconArrowUpRight(props: IconProps) {
+  return <Icon {...props}><path d="M7 17 17 7M9 7h8v8" /></Icon>;
+}
+
 export function IconWeekly(props: IconProps) {
   return (
     <Icon {...props}>
@@ -240,12 +276,15 @@ export function IconMapPin(props: IconProps) {
   );
 }
 
+// 특수교육(Special Education)의 S. 양 끝 고리는 이음의 ㅇㅇ (docs/BRAND.md)
 export function LogoMark({ size = 32, ...props }: IconProps) {
   return (
     <Icon {...props} size={size}>
-      <circle cx="6" cy="8" r="3" />
-      <path d="M9 8c6 0 0 8 6 8" />
-      <circle cx="18" cy="16" r="3" />
+      <g strokeWidth={2.1}>
+        <circle cx="17.8" cy="5" r="3.3" />
+        <path d="M14.5 5H10a3.5 3.5 0 0 0 0 7h4a3.5 3.5 0 0 1 0 7H9.5" />
+        <circle cx="6.2" cy="19" r="3.3" />
+      </g>
     </Icon>
   );
 }

@@ -1,7 +1,9 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { IconExport, IconTimetable } from '../components/Icons';
 import { useToast } from '../components/Toast';
-import { savedAuthor } from '../lib/author';
+import { YearSwitch } from '../components/YearSwitch';
+import { authorLabel } from '../lib/author';
+import { useNextYear } from '../lib/newYear';
 import { useSession } from '../lib/session';
 import {
   COURSES,
@@ -9,48 +11,60 @@ import {
   cellKey,
   courseLabel,
   homeroomOf,
+  hoursOf,
   lessonsByTeacher,
   periodCount,
   periodLabel,
   periodTime,
+  saveTimetable,
   specialists,
+  subjectHours,
+  teacherHours,
+  teachersIn,
   useTimetables,
   type CourseId,
+  type Lesson,
   type Timetable,
 } from '../lib/timetable';
-import { downloadTemplate, downloadThreeKinds } from '../lib/timetableExcel';
+import { downloadHours, downloadTemplate, downloadThreeKinds } from '../lib/timetableExcel';
+import { COURSE_NAMES } from './ScheduleDialogs';
 import { TtHistoryDialog, TtPeriodsDialog, TtUpload } from './TimetableDialogs';
 
-type View = 'all' | 'class' | 'teacher' | 'subject';
+type View = 'all' | 'class' | 'teacher' | 'subject' | 'hours';
 const VIEWS: [View, string][] = [
   ['all', '전체'],
   ['class', '학급별'],
   ['teacher', '교사별'],
   ['subject', '교과별'],
+  ['hours', '시수'],
 ];
 
-// 전체시간표: 과정(초·중·고·전공과)마다 학급 시간표 하나를 올리고, 네 가지로 본다. docs/TIMETABLE-PLAN.md
+// 전체시간표: 과정(초·중·고·전공과)마다 학급 시간표 하나를 올리고, 다섯 가지로 본다. docs/TIMETABLE-PLAN.md
 export function TimetablePage() {
   const { access } = useSession();
   const schoolId = access.kind === 'admin' || access.kind === 'device' ? access.schoolId : '';
-  const adminName = access.kind === 'admin' ? (access.user.displayName ?? '') : '';
-  const by = (savedAuthor() || adminName || '이름 없음').slice(0, 20);
+  const by = authorLabel();
   const toast = useToast();
-  const tts = useTimetables(schoolId);
+  const { year, next, setNext } = useNextYear();
+  const place = next ? 'timetablesNext' : 'timetables';
+  const thisYear = useTimetables(schoolId);
+  const prepared = useTimetables(next ? schoolId : '', 'timetablesNext');
+  const tts = next ? prepared : thisYear;
   const [course, setCourse] = useState<CourseId>('elem');
   const [view, setView] = useState<View>('all');
   const [dialog, setDialog] = useState<'periods' | 'history' | null>(null);
   const [busy, setBusy] = useState(false);
   const tt = tts?.[course];
-  const teachers = useMemo(() => (tts ? lessonsByTeacher(tts) : new Map()), [tts]);
+  const teachers = useMemo(() => (tts ? lessonsByTeacher(tts) : new Map<string, Lesson[]>()), [tts]);
+  const copyFrom = next ? thisYear?.[course] : undefined;
   const any = !!tts && COURSES.some((c) => tts[c.id]?.classes.length);
 
-  async function run(job: () => Promise<void>) {
+  async function run(job: () => Promise<void>, fail = '엑셀 파일을 만들지 못했습니다.') {
     setBusy(true);
     try {
       await job();
     } catch (e) {
-      toast(e instanceof Error ? e.message : '엑셀 파일을 만들지 못했습니다.');
+      toast(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : fail);
     }
     setBusy(false);
   }
@@ -65,7 +79,7 @@ export function TimetablePage() {
           <p className="muted">과정마다 학급 시간표 하나를 올리면 교사별·교과별 시간표가 자동으로 만들어집니다.</p>
         </div>
         <div className="row tt-tools">
-          {tts && <TtUpload schoolId={schoolId} tts={tts} by={by} />}
+          {tts && thisYear && <TtUpload schoolId={schoolId} tts={tts} base={thisYear} by={by} place={place} />}
           <button type="button" className="btn btn-secondary btn-sm" disabled={busy || !tts} onClick={() => run(() => downloadTemplate(tts ?? {}))}>
             양식 내려받기
           </button>
@@ -73,7 +87,7 @@ export function TimetablePage() {
             type="button"
             className="btn btn-secondary btn-sm"
             disabled={busy || !any}
-            onClick={() => run(() => downloadThreeKinds(tts ?? {}, new Date().getFullYear()))}
+            onClick={() => run(() => downloadThreeKinds(tts ?? {}, next ? year! : new Date().getFullYear()))}
           >
             <IconExport size={15} /> 3종 시트 내려받기
           </button>
@@ -82,6 +96,8 @@ export function TimetablePage() {
           </button>
         </div>
       </div>
+
+      {year && <YearSwitch year={year} next={next} note="모든 교직원이 보고 올릴 수 있습니다." onChange={setNext} />}
 
       <div className="vp-tabs" role="tablist" aria-label="과정">
         {COURSES.map((c) => (
@@ -101,7 +117,30 @@ export function TimetablePage() {
 
       {tts === null && <p className="muted">시간표를 불러오고 있습니다.</p>}
 
-      {tts && !tt?.classes.length && view !== 'teacher' && (
+      {next && tts && !tt?.classes.length && (
+        <div className="ny-empty">
+          <h2>
+            {year}학년도 {COURSE_NAMES[course]} 시간표 없음
+          </h2>
+          {!!copyFrom?.classes.length && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() =>
+                run(async () => {
+                  await saveTimetable(schoolId, course, copyFrom.classes, by, undefined, copyFrom.periods, place);
+                  toast(`올해 ${COURSE_NAMES[course]} 시간표를 복사했습니다.`);
+                }, '복사하지 못했습니다. 다시 시도해 주세요.')
+              }
+            >
+              올해 {COURSE_NAMES[course]} 시간표 복사
+            </button>
+          )}
+        </div>
+      )}
+
+      {!next && tts && !tt?.classes.length && view !== 'teacher' && (
         <div className="soon">
           <div className="soon-icon">
             <IconTimetable size={30} />
@@ -111,7 +150,7 @@ export function TimetablePage() {
         </div>
       )}
 
-      {tts && (
+      {tts && (!next || !!tt?.classes.length) && (
         <div className="spread tt-bar">
           <div className="vg-modes" role="radiogroup" aria-label="보기">
             {VIEWS.map(([id, label]) => (
@@ -121,23 +160,42 @@ export function TimetablePage() {
             ))}
           </div>
           <div className="row tt-sub">
-            {tt?.updatedBy && <span className="muted tt-updated">마지막으로 바꾼 사람: {tt.updatedBy}</span>}
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialog('periods')}>
-              교시 설정
-            </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialog('history')}>
-              되돌리기
-            </button>
+            {view === 'hours' ? (
+              <>
+                <span className="muted tt-updated">주당 시간. 합반 수업은 교사 1시간으로 셉니다.</span>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy || !any}
+                  onClick={() => run(() => downloadHours(tts, next ? year! : new Date().getFullYear()))}
+                >
+                  <IconExport size={15} /> 시수 내려받기
+                </button>
+              </>
+            ) : (
+              <>
+                {tt?.updatedBy && <span className="muted tt-updated">마지막으로 바꾼 사람: {tt.updatedBy}</span>}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialog('periods')}>
+                  교시 설정
+                </button>
+                {!next && (
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDialog('history')}>
+                    되돌리기
+                  </button>
+                )}
+              </>
+            )}
           </div>
         </div>
       )}
 
       {tt && tt.classes.length > 0 && view === 'all' && <AllView tt={tt} />}
       {tt && tt.classes.length > 0 && view === 'class' && <ClassView tt={tt} />}
-      {tts && view === 'teacher' && <TeacherView tts={tts} teachers={teachers} course={course} />}
+      {tts && (!next || !!tt?.classes.length) && view === 'teacher' && <TeacherView tts={tts} teachers={teachers} course={course} />}
       {tt && tt.classes.length > 0 && view === 'subject' && <SubjectView tt={tt} />}
+      {tts && tt && tt.classes.length > 0 && view === 'hours' && <HoursView tts={tts} tt={tt} teachers={teachers} course={course} />}
 
-      {dialog === 'periods' && <TtPeriodsDialog schoolId={schoolId} course={course} tt={tt} by={by} onClose={() => setDialog(null)} />}
+      {dialog === 'periods' && <TtPeriodsDialog schoolId={schoolId} place={place} course={course} tt={tt} by={by} onClose={() => setDialog(null)} />}
       {dialog === 'history' && <TtHistoryDialog schoolId={schoolId} course={course} tt={tt} by={by} onClose={() => setDialog(null)} />}
     </div>
   );
@@ -263,20 +321,12 @@ function ClassView({ tt }: { tt: Timetable }) {
   );
 }
 
-type Lessons = Map<string, { course: CourseId; cls: { name: string }; d: number; p: number; s: string }[]>;
+type Lessons = Map<string, Lesson[]>;
 
 // 교사별: 그 과정에서 수업하는 모든 교사 표를 나란히. 그 과정 담임(학급 순서) 먼저, 나머지는 가나다순.
 // 한 교사의 표에는 다른 과정 수업도 함께 보인다.
 function TeacherView({ tts, teachers, course }: { tts: Partial<Record<CourseId, Timetable>>; teachers: Lessons; course: CourseId }) {
-  const classes = tts[course]?.classes ?? [];
-  const homerooms = classes.map((c) => c.homeroom).filter((x): x is string => !!x);
-  const names = [...teachers.keys()]
-    .filter((x) => teachers.get(x)!.some((l) => l.course === course))
-    .sort((a, b) => {
-      const ha = homerooms.indexOf(a), hb = homerooms.indexOf(b);
-      if (ha >= 0 || hb >= 0) return (ha < 0 ? 999 : ha) - (hb < 0 ? 999 : hb);
-      return a.localeCompare(b, 'ko');
-    });
+  const names = teachersIn(tts, teachers, course);
   if (names.length === 0) return <p className="muted">이 과정에 올린 시간표가 없어 교사 목록이 비어 있습니다.</p>;
   let clash = false;
   const cards = names.map((who) => {
@@ -298,7 +348,7 @@ function TeacherView({ tts, teachers, course }: { tts: Partial<Record<CourseId, 
                 {courseLabel(home.course)} {home.cls.name} 담임
               </span>
             )}
-            <span className="muted">주 {list.length}시간</span>
+            <span className="muted">주 {hoursOf(list)}시간</span>
           </>
         }
         render={(d, p) =>
@@ -339,7 +389,7 @@ function SubjectView({ tt }: { tt: Timetable }) {
           n={n}
           title={
             <>
-              <strong>{name}</strong> <span className="muted">주 {lessons.length}시간</span>
+              <strong>{name}</strong> <span className="muted">주 {hoursOf(lessons)}시간</span>
             </>
           }
           render={(d, p) =>
@@ -354,6 +404,92 @@ function SubjectView({ tt }: { tt: Timetable }) {
           }
         />
       ))}
+    </div>
+  );
+}
+
+// 시수: 과목마다 학급별 주당 시간, 교사마다 과정별 주당 시간
+function HoursView({ tts, tt, teachers, course }: { tts: Partial<Record<CourseId, Timetable>>; tt: Timetable; teachers: Lessons; course: CourseId }) {
+  const subjects = subjectHours(tt);
+  const num = (n: number, i: number) => (
+    <td key={i} className={n ? undefined : 'zero'}>
+      {n || '-'}
+    </td>
+  );
+  return (
+    <div className="hr-grid">
+      <section className="hr-box">
+        <h2>과목별 시수</h2>
+        <div className="hr-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>과목</th>
+                {tt.classes.map((c, i) => (
+                  <th key={i}>{c.name}</th>
+                ))}
+                <th>계</th>
+              </tr>
+            </thead>
+            <tbody>
+              {subjects.map((s) => (
+                <tr key={s.name}>
+                  <th>{s.name}</th>
+                  {s.hours.map(num)}
+                  <td>{s.sum}</td>
+                </tr>
+              ))}
+            </tbody>
+            <tfoot>
+              <tr>
+                <th>계</th>
+                {tt.classes.map((c, i) => (
+                  <td key={i}>{Object.keys(c.cells).length}</td>
+                ))}
+                <td>{subjects.reduce((a, s) => a + s.sum, 0)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
+      <section className="hr-box">
+        <h2>교사별 시수</h2>
+        <div className="hr-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>교사</th>
+                {COURSES.map((c) => (
+                  <th key={c.id}>{c.label}</th>
+                ))}
+                <th>계</th>
+              </tr>
+            </thead>
+            <tbody>
+              {teachersIn(tts, teachers, course).map((name) => {
+                const t = teacherHours(teachers.get(name)!);
+                const home = homeroomOf(tts, name);
+                return (
+                  <tr key={name}>
+                    <th>
+                      {name}
+                      {home && (
+                        <small>
+                          {home.course === course ? '' : `${courseLabel(home.course)} `}
+                          {home.cls.name} 담임
+                        </small>
+                      )}
+                      {t.joint > 0 && <small>합반 {t.joint}</small>}
+                    </th>
+                    {t.hours.map(num)}
+                    <td>{t.sum}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

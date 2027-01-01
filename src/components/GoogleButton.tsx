@@ -1,12 +1,15 @@
-import { GoogleAuthProvider, signInWithPopup, type Auth } from 'firebase/auth';
+import { getMultiFactorResolver, GoogleAuthProvider, signInWithPopup, type Auth, type MultiFactorError, type MultiFactorResolver } from 'firebase/auth';
 import { useState } from 'react';
-import { auth as officeAuth } from '../firebase';
+import { SecondFactorCode } from './SecondFactorCode';
 
 // 구글 로그인 버튼. G 로고는 구글 로그인 버튼 안내에 따른 표시이다.
-// auth: 어느 쪽 로그인인지(기본은 온라인교무실), chooseAccount: 누를 때마다 계정을 고르게 한다.
-type Props = { label?: string; auth?: Auth; chooseAccount?: boolean };
-export function GoogleButton({ label = '구글 계정으로 로그인하기', auth = officeAuth, chooseAccount }: Props) {
+// auth: 어느 쪽 로그인인지, chooseAccount: 누를 때마다 계정을 고르게 한다.
+type Props = { label?: string; auth: Auth; chooseAccount?: boolean };
+export function GoogleButton({ label = '구글 계정으로 로그인하기', auth, chooseAccount }: Props) {
   const [error, setError] = useState('');
+  // 2차 인증을 등록한 계정이면 구글 로그인 뒤에 인증 앱 숫자를 묻는다
+  const [resolver, setResolver] = useState<MultiFactorResolver | null>(null);
+  if (resolver) return <SecondFactorCode resolver={resolver} onCancel={() => setResolver(null)} />;
   return (
     <>
       <button
@@ -19,7 +22,8 @@ export function GoogleButton({ label = '구글 계정으로 로그인하기', au
             await signInWithPopup(auth, provider);
           } catch (e) {
             const code = (e as { code?: string }).code;
-            if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request')
+            if (code === 'auth/multi-factor-auth-required') setResolver(getMultiFactorResolver(auth, e as MultiFactorError));
+            else if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request')
               setError('로그인하지 못했습니다. 다시 시도해 주세요.');
           }
         }}

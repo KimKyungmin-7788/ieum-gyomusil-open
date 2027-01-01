@@ -8,7 +8,11 @@ import { useSession } from '../lib/session';
 import { COURSES, courseLabel, type CourseId } from '../lib/timetable';
 import { COURSE_NAMES, CompareDialog, ItemDialog } from './ScheduleDialogs';
 
-const MONTHS = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2];
+// 8월은 2학기에 넣는다. 개학이 8월이고 내교실 연간계획도 2학기를 8·9월부터 센다.
+const TERMS = [
+  { name: '1학기', months: [3, 4, 5, 6, 7] },
+  { name: '2학기', months: [8, 9, 10, 11, 12, 1, 2] },
+];
 const pad = (n: number) => String(n).padStart(2, '0');
 const dayNo = (d: string) => Number(d.slice(8));
 const short = (d: string) => `${Number(d.slice(5, 7))}.${dayNo(d)}`;
@@ -131,42 +135,54 @@ export function SchedulePage() {
 
       {data && (
         <div className="sc-year">
-          {MONTHS.map((m) => {
-            const month = `${m < 3 ? year + 1 : year}-${pad(m)}`;
-            const list = items.filter((x) => x.from.slice(0, 7) <= month && month <= x.to.slice(0, 7));
-            return (
-              <section key={m} className={`sc-month${month === today.slice(0, 7) ? ' now' : ''}`}>
-                <h2>
-                  {m}월{m === 1 && <small>{year + 1}년</small>}
-                </h2>
-                <ul>
-                  {list.map((x) => {
-                    const cls = `sc-item${x.h ? ' hol' : x.to < today ? ' past' : ''}`;
-                    const body = (
-                      <>
-                        <span className="sc-date">{when(x, month)}</span>
-                        <span className="sc-name">
-                          {x.name}
-                          {x.c.length > 0 && <small>{x.c.map(courseLabel).join('·')}</small>}
-                        </span>
-                      </>
-                    );
-                    return (
-                      <li key={x.id}>
-                        {isAdmin ? (
-                          <button type="button" className={cls} onClick={() => setEditing(x)}>
-                            {body}
-                          </button>
-                        ) : (
-                          <div className={cls}>{body}</div>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            );
-          })}
+          {TERMS.map(({ name, months }) => (
+            <section key={name} className="sc-term">
+              <h2>
+                {name}
+                <small>
+                  {months[0]}~{months[months.length - 1]}월
+                </small>
+              </h2>
+              <div className="sc-months">
+                {months.map((m) => {
+                  const month = `${m < 3 ? year + 1 : year}-${pad(m)}`;
+                  const list = items.filter((x) => x.from.slice(0, 7) <= month && month <= x.to.slice(0, 7));
+                  return (
+                    <section key={m} className={`sc-month${month === today.slice(0, 7) ? ' now' : ''}`}>
+                      <h3>
+                        {m}월{m === 1 && <small>{year + 1}년</small>}
+                      </h3>
+                      <ul>
+                        {list.map((x) => {
+                          const cls = `sc-item${x.h ? ' hol' : x.to < today ? ' past' : ''}`;
+                          const body = (
+                            <>
+                              <span className="sc-date">{when(x, month)}</span>
+                              <span className="sc-name">
+                                {x.name}
+                                {x.c.length > 0 && <small>{x.c.map(courseLabel).join('·')}</small>}
+                              </span>
+                            </>
+                          );
+                          return (
+                            <li key={x.id}>
+                              {isAdmin ? (
+                                <button type="button" className={cls} onClick={() => setEditing(x)}>
+                                  {body}
+                                </button>
+                              ) : (
+                                <div className={cls}>{body}</div>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    </section>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </div>
       )}
 

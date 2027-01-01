@@ -31,7 +31,9 @@ describe('학교 값 채우기', () => {
     expect(next).toContain('시행일: 2027년 5월 10일');
     expect(next).toContain('2027년 5월 10일: &lt;새 항목&gt;');
     expect(fill(file('public/terms.html'), changed, true)).toContain('시행일: 2027년 3월 2일');
-    expect(fill(file('public/privacy.html'), { ...config, serverJobs: true, policyDate: undefined }, true)).toContain('시행일: 2026년 12월 25일');
+    const ours = fill(file('public/privacy.html'), { ...config, serverJobs: true, policyDate: undefined }, true) as string;
+    expect(ours).toContain('시행일: 2027년 1월 1일');
+    expect(next).not.toContain('2027년 1월 1일: ');
   });
 
   it('규칙의 운영자는 그 학교 관리자 한 명이다', () => {
@@ -44,6 +46,18 @@ describe('학교 값 채우기', () => {
     const json = html.match(/id="school-config">(.*?)<\/script>/)![1];
     expect(JSON.parse(json)).toEqual({ operatorEmail: config.operatorEmail, serverJobs: false, firebase: config.firebase });
     expect(fill(file('public/privacy.html'), config, true)).toContain('홍길동 &lt;대표&gt;');
+  });
+
+  it('2차 인증은 켠 학교의 화면과 규칙에 함께 들어간다', () => {
+    const on = { ...config, serverJobs: true, secondFactor: true };
+    expect(fill(file('firestore.rules'), on)).toContain('needsSecondFactor() { return true; }');
+    expect(fill(file('index.html'), on, true)).toContain('"secondFactor":true');
+    expect(fill(file('firestore.rules'), config)).toContain('needsSecondFactor() { return false; }');
+    expect(fill(file('public/privacy.html'), on, true)).toContain('2차 인증 등록 정보');
+    expect(fill(file('public/privacy.html'), config, true)).not.toContain('2차 인증');
+    expect(() => check(on)).not.toThrow();
+    expect(() => check({ ...on, serverJobs: false })).toThrow('secondFactor');
+    expect(() => check({ ...on, secondFactor: 'true' })).toThrow('secondFactor');
   });
 
   it('빠지거나 모양이 틀린 값이면 멈춘다', () => {

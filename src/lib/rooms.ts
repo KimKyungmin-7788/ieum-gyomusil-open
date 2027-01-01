@@ -1,3 +1,4 @@
+import { hideAuthor, hideName } from './privacy';
 import { useEffect, useState } from 'react';
 import { collection, doc, onSnapshot, orderBy, query, setDoc, where, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../firebase';
@@ -39,7 +40,7 @@ export function useRooms(schoolId: string) {
     if (!schoolId) return;
     return onSnapshot(
       query(collection(db, `schools/${schoolId}/rooms`), orderBy('order')),
-      (s) => setRooms(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Room, 'id'>) }))),
+      (s) => setRooms(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Room, 'id'>), managerName: hideName(d.data().managerName ?? '') }))),
       () => setRooms([]),
     );
   }, [schoolId]);
@@ -90,7 +91,7 @@ export function useBookings(schoolId: string, from: string, to: string) {
     if (!schoolId) return;
     return onSnapshot(
       query(collection(db, `schools/${schoolId}/bookings`), where('date', '>=', from), where('date', '<=', to), orderBy('date')),
-      (s) => setBookings(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Booking, 'id'>) }))),
+      (s) => setBookings(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Booking, 'id'>), author: hideAuthor(d.data().author) }))),
       () => setBookings([]),
     );
   }, [schoolId, from, to]);
@@ -118,7 +119,7 @@ const myUid = () => auth.currentUser?.uid ?? '';
 export async function createRoom(schoolId: string, name: string, managerName: string, pin: string, order: number) {
   const id = doc(collection(db, `schools/${schoolId}/rooms`)).id;
   const b = writeBatch(db);
-  b.set(doc(db, `schools/${schoolId}/rooms/${id}`), { name, managerName, order });
+  b.set(doc(db, `schools/${schoolId}/rooms/${id}`), { name, managerName: hideName(managerName), order });
   b.set(doc(db, `schools/${schoolId}/roomPins/${id}`), { pin });
   b.set(doc(db, `schools/${schoolId}/rooms/${id}/managers/${myUid()}`), { pin });
   await b.commit();
@@ -127,7 +128,7 @@ export async function createRoom(schoolId: string, name: string, managerName: st
 /** 이름·담당자를 고치고, PIN을 새로 적었으면 바꾼다(이 기기도 새 PIN의 담당자로). */
 export async function updateRoom(schoolId: string, room: Room, name: string, managerName: string, pin: string) {
   const b = writeBatch(db);
-  b.set(doc(db, `schools/${schoolId}/rooms/${room.id}`), { name, managerName, order: room.order });
+  b.set(doc(db, `schools/${schoolId}/rooms/${room.id}`), { name, managerName: hideName(managerName), order: room.order });
   if (pin) {
     b.set(doc(db, `schools/${schoolId}/roomPins/${room.id}`), { pin });
     b.set(doc(db, `schools/${schoolId}/rooms/${room.id}/managers/${myUid()}`), { pin });

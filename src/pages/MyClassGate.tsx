@@ -13,10 +13,14 @@ import { GoogleButton } from '../components/GoogleButton';
 import { myClassAuth } from '../firebase';
 import { myClassCloud } from '../lib/myclassCloud';
 import { openAccount } from '../myclass/account';
-import MyClass from '../myclass/App';
+import MyClass, { type DoorProps } from '../myclass/App';
+import { SubjectLoader } from '../myclass/SubjectLoader';
 import { saved } from '../myclass/store';
 import { CalendarImport, TimetableImport } from './MyClassImport';
 import { flushSync } from '../myclass/useSync';
+
+/** 교과 자료는 연간계획 사이트의 서버 함수가 내교실 로그인을 확인하고 준다. 시험 모드는 plan-data를 바로 읽으므로 없다. */
+const DOOR = import.meta.env.VITE_DATA_BASE ? (p: DoorProps) => <SubjectLoader {...p} user={myClassAuth.currentUser!} /> : undefined;
 
 const IMPORTS = { Timetable: TimetableImport, Calendar: CalendarImport };
 
@@ -63,6 +67,7 @@ export default function MyClassGate({ tabs, officeAccount }: { tabs: ReactNode; 
       tabs={tabs}
       cloud={cloud}
       imports={IMPORTS}
+      door={DOOR}
       side={<AccountMenu className="account-side" mine={mine} onLeave={onLeave} />}
       top={<AccountMenu className="account-top" mine={mine} onLeave={onLeave} />}
     />

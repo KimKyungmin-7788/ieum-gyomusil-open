@@ -26,7 +26,8 @@ export function readRelease(dir) {
   const file = join(dir, 'release.json');
   if (!existsSync(file)) throw new Error(`배포 묶음이 없습니다: ${dir}`);
   const release = JSON.parse(readFileSync(file, 'utf8'));
-  if (release.format !== 1) throw new Error('이 설치 도구로는 읽을 수 없는 묶음입니다. 설치 도구를 새로 받아 주세요.');
+  // 2: 처리방침에 2차 인증 자리가 생겨 예전 도구는 채우지 못한다(1.3.0부터)
+  if (![1, 2].includes(release.format)) throw new Error('이 설치 도구로는 읽을 수 없는 묶음입니다. 설치 도구를 새로 받아 주세요.');
   const now = hashes(dir);
   const changed = [...new Set([...Object.keys(now), ...Object.keys(release.files)])].filter((f) => now[f] !== release.files[f]);
   if (changed.length) throw new Error(`배포 묶음이 처음 만든 것과 다릅니다. 다시 받아 주세요: ${changed.slice(0, 5).join(', ')}`);

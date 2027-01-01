@@ -1,3 +1,5 @@
+import { PrivacyError } from '../components/PrivacyError';
+import { privateIn } from '../lib/privacy';
 import { useState, type FormEvent } from 'react';
 import { useToast } from '../components/Toast';
 import {
@@ -176,7 +178,7 @@ export function ItemDialog({ schoolId, year, item, today, onClose }: { schoolId:
   const [courses, setCourses] = useState<CourseId[]>(item?.c.length ? item.c : COURSES.map((c) => c.id));
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const ready = !!name.trim() && !!from && to >= from && courses.length > 0;
+  const ready = !!name.trim() && !!from && to >= from && courses.length > 0 && !privateIn(name);
 
   async function write(change: (now: Schedule) => Schedule, done: string) {
     setBusy(true);
@@ -242,6 +244,7 @@ export function ItemDialog({ schoolId, year, item, today, onClose }: { schoolId:
         <div className="field">
           <label htmlFor="sc-name">행사 이름</label>
           <input id="sc-name" className="input" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} required autoFocus={!item} />
+          <PrivacyError text={name} />
         </div>
         <div className="sc-two">
           <div className="field">

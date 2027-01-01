@@ -13,7 +13,9 @@ import {
   type Timetable,
   type TtHistory,
   type TtPeriod,
+  type TtPlace,
 } from '../lib/timetable';
+import { hideAuthor } from '../lib/privacy';
 import { readTimetableFile, type ParsedCourse } from '../lib/timetableImport';
 
 type Tts = Partial<Record<CourseId, Timetable>>;
@@ -42,8 +44,8 @@ export function Dialog({ title, onClose, busy, children, foot, wide, className =
   );
 }
 
-// 엑셀 올리기: 파일을 고르면 과정별 미리 보기, '이대로 바꾸기'를 눌러야 저장한다.
-export function TtUpload({ schoolId, tts, by }: { schoolId: string; tts: Tts; by: string }) {
+// 엑셀 올리기: 파일을 고르면 과정별 미리 보기, '이대로 바꾸기'를 눌러야 저장한다. 새 학년도 준비면 교시는 올해(base) 것을 잇는다.
+export function TtUpload({ schoolId, tts, base, by, place }: { schoolId: string; tts: Tts; base: Tts; by: string; place: TtPlace }) {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [parsed, setParsed] = useState<ParsedCourse[] | null>(null);
@@ -65,11 +67,11 @@ export function TtUpload({ schoolId, tts, by }: { schoolId: string; tts: Tts; by
     if (!parsed) return;
     setBusy(true);
     try {
-      for (const p of parsed) await saveTimetable(schoolId, p.course, p.classes, by, tts[p.course]);
+      for (const p of parsed) await saveTimetable(schoolId, p.course, p.classes, by, tts[p.course], (tts[p.course] ?? base[p.course])?.periods, place);
       toast(`${parsed.map((p) => courseLabel(p.course)).join('·')} 시간표를 바꿨습니다.`);
       setParsed(null);
-    } catch {
-      toast('저장하지 못했습니다. 잠시 뒤 다시 해 주세요.');
+    } catch (e) {
+      toast(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : '저장하지 못했습니다. 잠시 뒤 다시 해 주세요.');
     }
     setBusy(false);
   }
@@ -97,7 +99,7 @@ export function TtUpload({ schoolId, tts, by }: { schoolId: string; tts: Tts; by
             </>
           }
         >
-          <p className="muted">파일에 있는 과정만 바뀝니다. 바꾸기 전 시간표는 '되돌리기'에 남습니다.</p>
+          <p className="muted">파일에 있는 과정만 바뀝니다. {place === 'timetables' ? "바꾸기 전 시간표는 '되돌리기'에 남습니다." : '준비한 시간표는 바꾸기 전 것이 남지 않습니다.'} 선생님 이름은 끝 글자를 가려 저장합니다.</p>
           {parsed.map((p) => {
             const teachers = new Set(p.classes.flatMap((c) => [c.homeroom, ...Object.values(c.cells).map((x) => x.t ?? '')]).filter(Boolean));
             const before = tts[p.course]?.classes.length ?? 0;
@@ -132,7 +134,7 @@ export function TtUpload({ schoolId, tts, by }: { schoolId: string; tts: Tts; by
 }
 
 // 교시 설정: 과정마다 교시 이름과 시각
-export function TtPeriodsDialog({ schoolId, course, tt, by, onClose }: { schoolId: string; course: CourseId; tt?: Timetable; by: string; onClose: () => void }) {
+export function TtPeriodsDialog({ schoolId, place, course, tt, by, onClose }: { schoolId: string; place: TtPlace; course: CourseId; tt?: Timetable; by: string; onClose: () => void }) {
   const toast = useToast();
   const n = Math.max(periodCount(tt), 1);
   const [rows, setRows] = useState<TtPeriod[]>(() => Array.from({ length: n }, (_, i) => ({ label: tt?.periods[i]?.label || `${i + 1}교시`, start: tt?.periods[i]?.start ?? '', end: tt?.periods[i]?.end ?? '' })));
@@ -144,11 +146,11 @@ export function TtPeriodsDialog({ schoolId, course, tt, by, onClose }: { schoolI
     if (rows.some((r) => (r.start && r.end && r.start >= r.end) || (!!r.start !== !!r.end))) return toast('시작과 끝을 모두 적고, 끝이 시작보다 늦게 해 주세요.');
     setBusy(true);
     try {
-      await savePeriods(schoolId, course, rows.map((r) => ({ label: r.label.trim(), ...(r.start ? { start: r.start, end: r.end } : {}) })), by, tt);
+      await savePeriods(schoolId, course, rows.map((r) => ({ label: r.label.trim(), ...(r.start ? { start: r.start, end: r.end } : {}) })), by, tt, place);
       toast('교시를 저장했습니다.');
       onClose();
-    } catch {
-      toast('저장하지 못했습니다.');
+    } catch (e) {
+      toast(e instanceof Error && /[가-힣]/.test(e.message) ? e.message : '저장하지 못했습니다.');
       setBusy(false);
     }
   }
@@ -233,9 +235,9 @@ export function TtHistoryDialog({ schoolId, course, tt, by, onClose }: { schoolI
           {list.map((h) => (
             <li key={h.id}>
               <div>
-                <strong>{when(h.savedAt)}</strong>에 {h.replacedBy} 님이 바꾸기 전 시간표
+                <strong>{when(h.savedAt)}</strong>에 {hideAuthor(h.replacedBy)}에서 바꾸기 전 시간표
                 <div className="muted">
-                  학급 {h.classes.length}개{h.savedBy ? ` · 처음 올린 사람 ${h.savedBy}` : ''}
+                  학급 {h.classes.length}개{h.savedBy ? ` · 처음 올린 곳 ${hideAuthor(h.savedBy)}` : ''}
                 </div>
               </div>
               <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPick(h)}>

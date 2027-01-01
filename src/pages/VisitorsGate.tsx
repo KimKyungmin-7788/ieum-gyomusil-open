@@ -2,13 +2,14 @@ import { useState } from 'react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { IconCheck, IconChevronLeft, IconChevronRight } from '../components/Icons';
 import { useToast } from '../components/Toast';
-import { savedAuthor } from '../lib/author';
+import { authorLabel } from '../lib/author';
+import { hideAuthor } from '../lib/privacy';
 import { parseYmd, schoolWeek, ymd } from '../lib/rooms';
 import { checkIn, undoCheckIn, useCheckins, visitsByDate, WEEKDAYS, type Visit } from '../lib/visitors';
 import type { Checkin, Visitor } from '../lib/types';
 
 type Mode = 'day' | 'week' | 'month';
-type Props = { schoolId: string; visitors: Visitor[]; adminName: string; onOpen: (v: Visitor) => void };
+type Props = { schoolId: string; visitors: Visitor[]; onOpen: (v: Visitor) => void };
 
 const MODES: { id: Mode; label: string }[] = [
   { id: 'day', label: '하루' },
@@ -48,7 +49,7 @@ function rangeLabel(mode: Mode, dates: string[]) {
 }
 
 // 출입 현황: 고른 기간에 오는 방문자와 입실 확인
-export function VisitorsGate({ schoolId, visitors, adminName, onOpen }: Props) {
+export function VisitorsGate({ schoolId, visitors, onOpen }: Props) {
   const toast = useToast();
   const today = ymd(new Date());
   const [mode, setMode] = useState<Mode>('day');
@@ -69,7 +70,7 @@ export function VisitorsGate({ schoolId, visitors, adminName, onOpen }: Props) {
     const key = `${x.v.id}_${x.date}`;
     setBusy(key);
     try {
-      await checkIn(schoolId, x.v.id, x.date, savedAuthor() || adminName || '이름 없음');
+      await checkIn(schoolId, x.v.id, x.date, authorLabel());
       toast(`${x.v.name} 님 입실을 확인했습니다.`);
     } catch {
       toast('입실 확인을 저장하지 못했습니다.');
@@ -185,7 +186,7 @@ function GateRow({ x, today, record, busy, onOpen, onCheck, onUndo }: RowProps) 
         {record ? (
           <button type="button" className="vg-done" onClick={onUndo} disabled={busy} aria-label={`${v.name} 입실 확인됨, 되돌리기`}>
             <IconCheck size={15} /> 입실{atLabel && ` ${atLabel}`}
-            <small>{record.by}</small>
+            <small>{hideAuthor(record.by)}</small>
           </button>
         ) : x.date > today ? (
           <span className="vg-later">예정</span>

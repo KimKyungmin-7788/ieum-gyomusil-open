@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { IconClose } from '../components/Icons';
+import { PrivacyError } from '../components/PrivacyError';
 import { useToast } from '../components/Toast';
-import { saveAuthor, savedAuthor } from '../lib/author';
+import { savedAuthor } from '../lib/author';
+import { hideName, privateIn } from '../lib/privacy';
 import { createRoom, deleteRoom, updateRoom } from '../lib/rooms';
 import type { Room } from '../lib/types';
 
@@ -19,12 +21,12 @@ type Props = {
 export function RoomForm({ schoolId, room, nextOrder, defaultName, onClose, onDeleted }: Props) {
   const toast = useToast();
   const [name, setName] = useState(room?.name ?? '');
-  const [manager, setManager] = useState(room ? room.managerName : savedAuthor() || defaultName);
+  const [manager, setManager] = useState(hideName(room ? room.managerName : savedAuthor() || defaultName));
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const pinOk = room ? pin === '' || /^[0-9]{4}$/.test(pin) : /^[0-9]{4}$/.test(pin);
-  const ready = name.trim() && manager.trim() && pinOk;
+  const ready = name.trim() && manager.trim() && pinOk && !privateIn(name, manager);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -32,10 +34,7 @@ export function RoomForm({ schoolId, room, nextOrder, defaultName, onClose, onDe
     setBusy(true);
     try {
       if (room) await updateRoom(schoolId, room, name.trim(), manager.trim(), pin);
-      else {
-        await createRoom(schoolId, name.trim(), manager.trim(), pin, nextOrder);
-        if (!savedAuthor()) saveAuthor(manager.trim());
-      }
+      else await createRoom(schoolId, name.trim(), manager.trim(), pin, nextOrder);
       toast(room ? '특별실을 고쳤습니다.' : '특별실을 만들었습니다. 이 기기가 담당자가 되었습니다.');
       onClose();
     } catch {
@@ -73,10 +72,13 @@ export function RoomForm({ schoolId, room, nextOrder, defaultName, onClose, onDe
         <div className="field">
           <label htmlFor="rf-name">특별실 이름</label>
           <input id="rf-name" className="input" maxLength={30} value={name} onChange={(e) => setName(e.target.value)} placeholder="예: 음악실" autoFocus />
+          <PrivacyError text={name} />
         </div>
         <div className="field">
-          <label htmlFor="rf-manager">담당자 실명</label>
+          <label htmlFor="rf-manager">담당자</label>
           <input id="rf-manager" className="input" maxLength={20} value={manager} onChange={(e) => setManager(e.target.value)} placeholder="예: 김민" />
+          <PrivacyError text={manager} />
+          <span className="hint">이름 끝 글자는 가려서 저장합니다.</span>
         </div>
         <div className="field">
           <label htmlFor="rf-pin">{room ? '새 담당자 PIN (바꿀 때만, 숫자 4자리)' : '담당자 PIN (숫자 4자리)'}</label>
