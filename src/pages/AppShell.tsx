@@ -198,19 +198,21 @@ function Frame() {
         <Link to="/app/office/home" className="sidenav-logo" aria-label="홈으로">
           <LogoMark size={34} />
         </Link>
-        {MENUS.map((m) => (
-          <NavLink key={m.to} to={`/app/office/${m.to}`} className={({ isActive }) => `navitem${isActive ? ' active' : ''}`}>
-            <m.icon size={22} />
-            {m.label}
-          </NavLink>
-        ))}
-        {isAdmin && (
-          <NavLink to="/app/office/manage" className={({ isActive }) => `navitem${isActive ? ' active' : ''}`}>
-            <IconSettings size={22} />
-            관리
-            {newRequests + waiting > 0 && <span className="badge" aria-label={`입장 신청 ${waiting}건, 코드 요청 ${newRequests}건`}>{newRequests + waiting}</span>}
-          </NavLink>
-        )}
+        <div className="sidenav-menu">
+          {MENUS.map((m) => (
+            <NavLink key={m.to} to={`/app/office/${m.to}`} className={({ isActive }) => `navitem${isActive ? ' active' : ''}`}>
+              <m.icon size={22} />
+              {m.label}
+            </NavLink>
+          ))}
+          {isAdmin && (
+            <NavLink to="/app/office/manage" className={({ isActive }) => `navitem${isActive ? ' active' : ''}`}>
+              <IconSettings size={22} />
+              관리
+              {newRequests + waiting > 0 && <span className="badge" aria-label={`입장 신청 ${waiting}건, 코드 요청 ${newRequests}건`}>{newRequests + waiting}</span>}
+            </NavLink>
+          )}
+        </div>
         <AccountMenu className="account-side" onLeave={onLeave} />
       </nav>
       <div className="main">

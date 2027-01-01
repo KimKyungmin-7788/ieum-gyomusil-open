@@ -28,6 +28,7 @@ export function ManagePage() {
   const [backup, setBackup] = useState<BackupStep>(null);
   const backs = access.kind === 'admin' && access.role === 'owner';
   const backedUp = useBackupDate(backs ? access.schoolId : '');
+  const devices = useDevices(access.kind === 'admin' ? access.schoolId : '');
   if (access.kind !== 'admin') return null;
   const isOwner = access.role === 'owner';
 
@@ -49,10 +50,10 @@ export function ManagePage() {
       {backs && <BackupLate on={backedUp} onSave={() => setBackup('save')} />}
       <NewYearSection />
       <div className="grid-2">
-        <InviteSection schoolId={access.schoolId} schoolName={access.school.name} isOwner={isOwner} />
+        <InviteSection schoolId={access.schoolId} schoolName={access.school.name} isOwner={isOwner} devices={devices} />
         <RequestsSection schoolId={access.schoolId} />
         <AccountsSection schoolId={access.schoolId} />
-        <DevicesSection schoolId={access.schoolId} isOwner={isOwner} />
+        <DevicesSection schoolId={access.schoolId} isOwner={isOwner} items={devices} />
         <AdminsSection schoolId={access.schoolId} isOwner={isOwner} myEmail={access.user.email ?? ''} />
         <DeptSection schoolId={access.schoolId} isOwner={isOwner} />
         <RoomsSection schoolId={access.schoolId} isOwner={isOwner} />
@@ -73,7 +74,20 @@ export function ManagePage() {
   );
 }
 
-function InviteSection({ schoolId, schoolName, isOwner }: { schoolId: string; schoolName: string; isOwner: boolean }) {
+/** 예전에 코드만으로 들어온 기기. 그 기기에서 계정을 등록하면 기록이 지워지므로, 남은 것이 아직 등록하지 않은 기기다. */
+function useDevices(schoolId: string) {
+  const [items, setItems] = useState<Device[] | null>(null);
+  useEffect(() => {
+    if (!schoolId) return;
+    return onSnapshot(query(collection(db, `schools/${schoolId}/devices`), orderBy('enteredAt', 'desc')), (s) =>
+      setItems(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Device, 'id'>) }))),
+    );
+  }, [schoolId]);
+  return items;
+}
+const deviceLabel = (d: Device) => `${d.realName ? hideName(d.realName) : '이름 없음'} · ${d.deviceName}`;
+
+function InviteSection({ schoolId, schoolName, isOwner, devices }: { schoolId: string; schoolName: string; isOwner: boolean; devices: Device[] | null }) {
   const toast = useToast();
   const { refresh } = useSession();
   const [code, setCode] = useState<{ code: string; academicYear: number } | null>(null);
@@ -137,21 +151,34 @@ function InviteSection({ schoolId, schoolName, isOwner }: { schoolId: string; sc
         안내문 복사하기
       </button>
       {isOwner && (
-        <button className="btn btn-secondary" onClick={() => setAsking(true)}>
+        <button className="btn btn-secondary" disabled={!devices} onClick={() => setAsking(true)}>
           <IconRefresh size={18} />
           코드 재발급하기
         </button>
       )}
-      {asking && (
+      {isOwner && !!devices?.length && <p className="muted">계정을 등록하지 않은 기기가 {devices.length}대 있습니다. 모두 등록한 뒤 재발급해 주세요.</p>}
+      {asking && devices && (
         <ConfirmDialog
           title="학교 코드를 재발급할까요?"
-          confirmLabel="재발급하기"
+          confirmLabel={devices.length ? `${devices.length}대 내보내고 재발급하기` : '재발급하기'}
           danger
           busy={busy}
           onConfirm={reissue}
           onCancel={() => setAsking(false)}
         >
-          지금 코드로는 더 신청할 수 없습니다. 승인받은 교직원 계정은 그대로 들어옵니다. 예전에 코드만으로 입장한 기기는 모두 나가게 됩니다.
+          지금 코드로는 더 신청할 수 없습니다. 승인받은 교직원 계정은 그대로 들어옵니다.
+          {devices.length > 0 && (
+            <div className="reissue-warn" role="alert">
+              <b>계정을 등록하지 않은 기기 {devices.length}대가 바로 나갑니다.</b>
+              <ul>
+                {devices.slice(0, 5).map((d) => (
+                  <li key={d.id}>{deviceLabel(d)}</li>
+                ))}
+                {devices.length > 5 && <li>그 밖에 {devices.length - 5}대</li>}
+              </ul>
+              새 코드로 신청해 승인받을 때까지 온라인교무실을 볼 수 없습니다.
+            </div>
+          )}
         </ConfirmDialog>
       )}
     </section>
@@ -214,19 +241,10 @@ function RequestsSection({ schoolId }: { schoolId: string }) {
   );
 }
 
-function DevicesSection({ schoolId, isOwner }: { schoolId: string; isOwner: boolean }) {
+function DevicesSection({ schoolId, isOwner, items }: { schoolId: string; isOwner: boolean; items: Device[] | null }) {
   const toast = useToast();
-  const [items, setItems] = useState<Device[] | null>(null);
   const [target, setTarget] = useState<Device | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(
-    () =>
-      onSnapshot(query(collection(db, `schools/${schoolId}/devices`), orderBy('enteredAt', 'desc')), (s) =>
-        setItems(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Device, 'id'>) }))),
-      ),
-    [schoolId],
-  );
 
   async function kick() {
     if (!target) return;
@@ -248,7 +266,7 @@ function DevicesSection({ schoolId, isOwner }: { schoolId: string; isOwner: bool
       <SectionHead
         icon={<IconDevice size={20} />}
         title={`예전 입장 기기 ${items.length}대`}
-        sub="계정 없이 학교 코드만으로 들어온 기기입니다. 코드를 재발급하면 모두 나갑니다."
+        sub="아직 계정을 등록하지 않은 기기입니다. 그 기기에서 계정을 등록하면 목록에서 빠집니다."
       />
       {items.length > 0 && (
         <ul className="list">

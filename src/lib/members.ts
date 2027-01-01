@@ -40,11 +40,15 @@ export function useAccounts(schoolId: string, kind: AccountKind) {
 }
 
 /** 휴대전화를 잃어버린 사람의 2차 인증 등록을 서버에서 지운다 */
-export async function resetSecondFactor(schoolId: string, kind: AccountKind, uid: string) {
-  const r = await fetch('/api/reset-second-factor', {
+export const resetSecondFactor = (schoolId: string, kind: AccountKind, uid: string) => postReset('/api/reset-second-factor', { schoolId, kind, uid });
+/** 대표교사나 부관리자의 등록을 지운다. 운영자만 쓴다. */
+export const resetAdminFactor = (schoolId: string, email: string) => postReset('/api/reset-admin-factor', { schoolId, email });
+
+async function postReset(path: string, body: object) {
+  const r = await fetch(path, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${await auth.currentUser!.getIdToken()}` },
-    body: JSON.stringify({ schoolId, kind, uid }),
+    body: JSON.stringify(body),
   });
   if (!r.ok) throw new Error(String(r.status));
 }

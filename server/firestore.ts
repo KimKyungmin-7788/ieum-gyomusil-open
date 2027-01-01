@@ -63,16 +63,27 @@ async function authHeader(env: Env): Promise<Record<string, string>> {
   return { Authorization: `Bearer ${await serviceAccountToken(env)}` };
 }
 
-/** 계정의 2차 인증 등록을 지우고, 열려 있는 로그인도 한 시간 안에 끊기게 한다. */
-export async function clearSecondFactor(env: Env, uid: string): Promise<void> {
+async function accountsApi(env: Env, action: 'lookup' | 'update', body: object): Promise<Response> {
   const local = env.FIRESTORE_EMULATOR_HOST;
   const token = local ? 'owner' : await serviceAccountToken(env, 'https://www.googleapis.com/auth/identitytoolkit');
-  const res = await fetch(`${local ? 'http://127.0.0.1:9099/' : 'https://'}identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts:update`, {
+  return fetch(`${local ? 'http://127.0.0.1:9099/' : 'https://'}identitytoolkit.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/accounts:${action}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ localId: uid, mfa: {}, validSince: String(Math.floor(Date.now() / 1000)) }),
+    body: JSON.stringify(body),
   });
+}
+
+/** 계정의 2차 인증 등록을 지우고, 열려 있는 로그인도 한 시간 안에 끊기게 한다. */
+export async function clearSecondFactor(env: Env, uid: string): Promise<void> {
+  const res = await accountsApi(env, 'update', { localId: uid, mfa: {}, validSince: String(Math.floor(Date.now() / 1000)) });
   if (!res.ok) throw new Error(`2차 인증 지우기 실패: ${res.status}`);
+}
+
+/** 이메일로 계정 번호를 찾는다. 한 번도 로그인하지 않았으면 빈 글자. */
+export async function uidOf(env: Env, email: string): Promise<string> {
+  const res = await accountsApi(env, 'lookup', { email: [email.toLowerCase()] });
+  if (!res.ok) throw new Error(`계정 찾기 실패: ${res.status}`);
+  return ((await res.json()) as { users?: { localId: string }[] }).users?.[0]?.localId ?? '';
 }
 
 export async function getDoc(env: Env, path: string): Promise<FsDoc | null> {

@@ -11,6 +11,7 @@ import { formatDateTime } from '../lib/format';
 import { useSession } from '../lib/session';
 import { school as config } from '../lib/school';
 import type { Roles, School } from '../lib/types';
+import { AdminFactors } from './AdminFactors';
 import { OpenCodes } from './OpenCodes';
 import { SchoolStatus } from './SchoolStatus';
 
@@ -162,6 +163,7 @@ export function OperatorPage() {
       {config.serverJobs ? (
         <>
           <SchoolStatus ours={approved} />
+          {config.secondFactor && <AdminFactors schools={approved} me={access.user?.email ?? ''} />}
           <OpenCodes />
         </>
       ) : (
